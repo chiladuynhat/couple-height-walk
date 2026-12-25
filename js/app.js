@@ -61,9 +61,6 @@
   const playIcon = document.getElementById("playIcon");
   const holdHandsBtn = document.getElementById("holdHandsBtn");
 
-  const diffValueEl = document.getElementById("diffValue");
-  const diffNoteEl = document.getElementById("diffNote");
-
   const boyCapToggle = document.getElementById("boyCapToggle");
   const boyBagToggle = document.getElementById("boyBagToggle");
   const boyGlassesToggle = document.getElementById("boyGlassesToggle");
@@ -96,12 +93,6 @@
     input.style.background = `linear-gradient(to right, #84baf6 0%, #84baf6 ${pct}%, #2f3747 ${pct}%, #2f3747 100%)`;
   }
 
-  function updateDiffBadge() {
-    const diff = Math.abs(state.boyCm - state.girlCm);
-    diffValueEl.textContent = diff === 0 ? "Bằng nhau" : `Chênh ${diff} cm`;
-    diffNoteEl.textContent = PRESETS.getHeightDiffNote(state.boyCm, state.girlCm);
-  }
-
   function syncPlayPauseUI() {
     pauseIcon.classList.toggle("hidden", !state.isPlaying);
     playIcon.classList.toggle("hidden", state.isPlaying);
@@ -125,7 +116,6 @@
 
     updateSliderTrack(girlSlider);
     updateSliderTrack(boySlider);
-    updateDiffBadge();
     syncPlayPauseUI();
 
     holdHandsBtn.classList.toggle("active", state.holdHands);
@@ -221,14 +211,12 @@
       state.girlCm = Number(girlSlider.value);
       girlHeightValue.textContent = `${state.girlCm} cm`;
       updateSliderTrack(girlSlider);
-      updateDiffBadge();
     });
 
     boySlider.addEventListener("input", () => {
       state.boyCm = Number(boySlider.value);
       boyHeightValue.textContent = `${state.boyCm} cm`;
       updateSliderTrack(boySlider);
-      updateDiffBadge();
     });
 
     girlNameInput.addEventListener("input", () => {

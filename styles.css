@@ -141,33 +141,6 @@ body {
   display: none;
 }
 
-.diff-badge {
-  position: absolute;
-  bottom: 12px;
-  right: 14px;
-  z-index: 4;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 12px;
-  border-radius: var(--radius-pill);
-  background: rgba(20, 23, 32, 0.74);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  font-size: 12px;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.diff-value {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-.diff-sep {
-  opacity: 0.45;
-}
-
 /* Primary Height Sliders Card */
 .controls-card {
   background: var(--bg-card);
@@ -506,13 +479,6 @@ body {
 
   .chip-grid {
     grid-template-columns: 1fr;
-  }
-
-  .diff-badge {
-    bottom: 8px;
-    right: 10px;
-    font-size: 11px;
-    padding: 4px 10px;
   }
 }
 

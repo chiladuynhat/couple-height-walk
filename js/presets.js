@@ -228,21 +228,5 @@ window.CoupleWalk.PRESETS = {
       particleType: "sakura",
       rimWarmth: 0.9
     }
-  ],
-
-  getHeightDiffNote(boyCm, girlCm) {
-    const diff = boyCm - girlCm;
-    const absDiff = Math.abs(diff);
-    if (absDiff <= 2) return "Ngang tầm mắt siêu hợp cạ";
-    if (diff > 0) {
-      if (diff <= 8) return "Gần ngang tầm nhìn ấm áp";
-      if (diff <= 14) return "Vừa tầm hôn trán ngọt ngào";
-      if (diff <= 20) return "Chênh lệch vàng · tựa vai siêu êm";
-      if (diff <= 28) return "Ôm trọn vào lòng cực tình";
-      return "Cặp đôi đũa lệch đáng yêu";
-    } else {
-      if (absDiff <= 10) return "Nàng cao ráo cực cuốn hút";
-      return "Cặp đôi cá tính nổi bật";
-    }
-  }
+  ]
 };
