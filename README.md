@@ -1,5 +1,7 @@
 # Chiều Cao Đôi Mình — 2D Couple Height Walk
 
+👉 **Mở trực tiếp tại đây:** https://chiladuynhat.github.io/couple-height-walk/
+
 Mô phỏng 2D HTML5 Canvas so sánh chiều cao cặp đôi dạo phố đêm lãng mạn với thước đo chuẩn `0–200 cm`, nhân vật vẽ chi tiết theo phong cách anime/editorial và hệ thống nắm tay IK tự động.
 
 ## Tính năng
