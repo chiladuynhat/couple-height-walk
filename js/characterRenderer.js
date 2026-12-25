@@ -202,19 +202,19 @@ window.CoupleWalk.CharacterRenderer = (function () {
     };
   }
 
-  // Apply 2-bone IK so trailing character's front hand clasps leading character's back hand naturally
+  // Apply 2-bone IK so trailing character's front hand gently holds leading character's back hand
   function applyHandHoldingIK(trailingSkel, leadingSkel, phase, isWalking) {
-    const swayX = isWalking ? Math.sin(phase) * (trailingSkel.H * 0.011) : 0;
-    const swayY = isWalking ? Math.cos(phase * 2) * (trailingSkel.H * 0.005) : 0;
+    const swayX = isWalking ? Math.sin(phase) * (trailingSkel.H * 0.018) : 0;
+    const swayY = isWalking ? Math.cos(phase * 2) * (trailingSkel.H * 0.004) : 0;
 
-    // Clasp target sits softly between both torsos at relaxed arm-hang height
-    const midX = trailingSkel.shoulderX * 0.48 + leadingSkel.shoulderX * 0.52 + swayX;
-    const trailNaturalY = trailingSkel.shoulderY + (trailingSkel.upperArmLen + trailingSkel.foreArmLen) * 0.89;
-    const leadNaturalY = leadingSkel.shoulderY + (leadingSkel.upperArmLen + leadingSkel.foreArmLen) * 0.89;
-    const midY = (trailNaturalY + leadNaturalY) * 0.5 + swayY;
+    // Clasp sits warmly right between their close shoulders at natural hanging wrist height
+    const midX = trailingSkel.shoulderX * 0.44 + leadingSkel.shoulderX * 0.56 + swayX;
+    const trailNaturalY = trailingSkel.shoulderY + (trailingSkel.upperArmLen + trailingSkel.foreArmLen) * 0.90;
+    const leadNaturalY = leadingSkel.shoulderY + (leadingSkel.upperArmLen + leadingSkel.foreArmLen) * 0.90;
+    // Slightly higher toward the shorter partner's wrist so neither arm stretches awkwardly straight
+    const midY = Math.min(trailNaturalY, leadNaturalY) * 0.58 + Math.max(trailNaturalY, leadNaturalY) * 0.42 + swayY;
 
-    // Trailing arm reaches down-right (bendSign = +1 bends elbow naturally backward/down)
-    // Leading arm reaches down-left (bendSign = -1 keeps elbow gently down/relaxed instead of winging up!)
+    // Trailing arm elbow bends gently back (+1); leading arm bends naturally depending on reach
     const trailIK = solveTwoBoneIK(
       trailingSkel.shoulderX,
       trailingSkel.shoulderY,
@@ -225,6 +225,7 @@ window.CoupleWalk.CharacterRenderer = (function () {
       1
     );
 
+    const leadBendSign = midX >= leadingSkel.shoulderX - leadingSkel.H * 0.045 ? 1 : -1;
     const leadIK = solveTwoBoneIK(
       leadingSkel.shoulderX,
       leadingSkel.shoulderY,
@@ -232,7 +233,7 @@ window.CoupleWalk.CharacterRenderer = (function () {
       trailIK.ey,
       leadingSkel.upperArmLen,
       leadingSkel.foreArmLen,
-      -1
+      leadBendSign
     );
 
     const claspX = (trailIK.ex + leadIK.ex) * 0.5;
@@ -254,7 +255,7 @@ window.CoupleWalk.CharacterRenderer = (function () {
       claspY,
       leadingSkel.upperArmLen,
       leadingSkel.foreArmLen,
-      -1
+      leadBendSign
     );
 
     trailingSkel.armFront = {
@@ -276,7 +277,13 @@ window.CoupleWalk.CharacterRenderer = (function () {
       isHolding: true
     };
 
-    return { claspX, claspY };
+    return {
+      claspX,
+      claspY,
+      trailingAngle: Math.atan2(finalTrail.ey - finalTrail.jy, finalTrail.ex - finalTrail.jx),
+      leadingAngle: Math.atan2(finalLead.ey - finalLead.jy, finalLead.ex - finalLead.jx),
+      trailingIsBoy: trailingSkel.isBoy
+    };
   }
 
   // Helper: draw smooth solid tapered limb capsule (zero self-intersection holes at joints!)
@@ -367,6 +374,30 @@ window.CoupleWalk.CharacterRenderer = (function () {
       ctx.beginPath();
       ctx.arc(shoeLen * 0.18, topY + soleH * 0.39, H * 0.0055, 0, Math.PI * 2);
       ctx.fill();
+    } else if (!isBoy && outfit.shoeStyle === "boot") {
+      // Sleek minimalist ankle boot with low block heel
+      ctx.fillStyle = soleCol;
+      ctx.beginPath();
+      ctx.roundRect(heelBack, bottomY - soleH * 0.42, shoeLen, soleH * 0.42, soleH * 0.16);
+      ctx.fill();
+
+      ctx.fillStyle = mainCol;
+      ctx.beginPath();
+      ctx.moveTo(heelBack + 1, bottomY - soleH * 0.34);
+      ctx.lineTo(heelBack + 1, -soleH * 1.45);
+      ctx.lineTo(shoeLen * 0.24, -soleH * 1.45);
+      ctx.lineTo(shoeLen * 0.28, topY + soleH * 0.28);
+      ctx.quadraticCurveTo(toeFront, topY + soleH * 0.28, toeFront, bottomY - soleH * 0.34);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle side gusset & pull seam
+      ctx.strokeStyle = accentCol;
+      ctx.lineWidth = Math.max(1.0, H * 0.004);
+      ctx.beginPath();
+      ctx.moveTo(heelBack + shoeLen * 0.16, -soleH * 1.32);
+      ctx.lineTo(heelBack + shoeLen * 0.16, bottomY - soleH * 0.52);
+      ctx.stroke();
     } else if (isBoy && outfit.shoeStyle === "loafer") {
       // Polished leather gentleman loafer
       ctx.fillStyle = soleCol;
@@ -635,16 +666,18 @@ window.CoupleWalk.CharacterRenderer = (function () {
       ctx.stroke();
     }
 
-    // Graceful articulated hand
-    const handAngle = Math.atan2(arm.wy - arm.ey, arm.wx - arm.ex);
-    ctx.save();
-    ctx.translate(arm.wx, arm.wy);
-    ctx.rotate(handAngle);
-    ctx.fillStyle = skinCol;
-    ctx.beginPath();
-    ctx.ellipse(H * 0.015, 0, H * 0.020, H * 0.012, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    // Skip individual hand ellipse while holding hands — drawClaspedHands renders one clean interlocked clasp!
+    if (!arm.isHolding) {
+      const handAngle = Math.atan2(arm.wy - arm.ey, arm.wx - arm.ex);
+      ctx.save();
+      ctx.translate(arm.wx, arm.wy);
+      ctx.rotate(handAngle);
+      ctx.fillStyle = skinCol;
+      ctx.beginPath();
+      ctx.ellipse(H * 0.015, 0, H * 0.020, H * 0.012, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     // Subtle rim light along top edge of front arm
     if (!isBack && rimBoost > 0.08) {
@@ -706,56 +739,119 @@ window.CoupleWalk.CharacterRenderer = (function () {
       ctx.fill();
     }
 
-    // 2. Outer structured garment
+    // 2. Outer structured garment (smooth rounded upper back shoulder!)
     const coatSway = isBoy && outfit.topStyle === "trench" ? -H * 0.032 - Math.abs(Math.sin(phase)) * H * 0.016 : 0;
 
     ctx.fillStyle = outfit.outerColor;
     ctx.beginPath();
-    ctx.moveTo(shoulderX - chestBack, shoulderY - H * 0.012);
-    ctx.quadraticCurveTo(shoulderX, shoulderY - H * 0.024, shoulderX + chestFront * 0.74, shoulderY + H * 0.008);
+    ctx.moveTo(shoulderX - chestBack * 0.62, shoulderY - H * 0.016);
+    ctx.quadraticCurveTo(shoulderX, shoulderY - H * 0.026, shoulderX + chestFront * 0.74, shoulderY + H * 0.008);
 
     if (isBoy) {
-      const frontCut = outfit.topStyle === "trench" ? 0.62 : 0.78;
+      const frontCut = outfit.topStyle === "trench" ? 0.62 : outfit.topStyle === "shirt" || outfit.topStyle === "hoodie" ? 0.92 : outfit.topStyle === "blazer" ? 0.74 : 0.78;
       ctx.quadraticCurveTo(waistX + waistFront * 1.04, waistY, waistX + waistFront * frontCut, hemY);
-      ctx.lineTo(waistX - waistBack * 1.12 + coatSway, hemY + (outfit.topStyle === "trench" ? H * 0.01 : 0));
-      ctx.quadraticCurveTo(waistX - waistBack * 1.12, waistY, shoulderX - chestBack, shoulderY - H * 0.012);
+      ctx.lineTo(waistX - waistBack * 1.06 + coatSway, hemY + (outfit.topStyle === "trench" ? H * 0.01 : 0));
+      ctx.bezierCurveTo(
+        waistX - waistBack * 1.08, waistY,
+        shoulderX - chestBack * 1.04, shoulderY + H * 0.025,
+        shoulderX - chestBack * 0.62, shoulderY - H * 0.016
+      );
     } else {
-      // Fitted feminine cardigan / tweed / dress bodice with graceful waist tuck
-      const frontCut = outfit.topStyle === "cardigan" ? 0.80 : 0.94;
+      // Fitted feminine cardigan / tweed / dress / sweater / blouse bodice
+      const frontCut = outfit.topStyle === "cardigan" ? 0.80 : outfit.topStyle === "sweater" ? 1.02 : 0.94;
       ctx.bezierCurveTo(
         shoulderX + chestFront * 1.08, bustY,
         waistX + waistFront * 1.08, waistY - H * 0.01,
         waistX + waistFront * frontCut, hemY
       );
-      ctx.lineTo(waistX - waistBack * 1.18, hemY);
-      ctx.quadraticCurveTo(waistX - waistBack * 1.0, waistY, shoulderX - chestBack, shoulderY - H * 0.012);
+      ctx.lineTo(waistX - waistBack * 1.12, hemY);
+      ctx.bezierCurveTo(
+        waistX - waistBack * 1.02, waistY,
+        shoulderX - chestBack * 1.04, shoulderY + H * 0.02,
+        shoulderX - chestBack * 0.62, shoulderY - H * 0.016
+      );
     }
     ctx.closePath();
     ctx.fill();
 
-    // Structured lapel / collar detail
-    if (isBoy && (outfit.topStyle === "trench" || outfit.topStyle === "bomber")) {
+    // Boy outfit details: shirt tie, hoodie hood, blazer lapel, trench/bomber lapel, varsity hem
+    if (isBoy && (outfit.topStyle === "trench" || outfit.topStyle === "bomber" || outfit.topStyle === "blazer")) {
       ctx.fillStyle = outfit.outerHighlight;
       ctx.beginPath();
       ctx.moveTo(shoulderX + chestFront * 0.32, shoulderY - H * 0.014);
       ctx.lineTo(shoulderX + chestFront * 0.85, shoulderY + H * 0.036);
-      ctx.lineTo(shoulderX + chestFront * 0.48, shoulderY + H * 0.072);
+      ctx.lineTo(shoulderX + chestFront * 0.48, shoulderY + H * (outfit.topStyle === "blazer" ? 0.095 : 0.072));
       ctx.lineTo(shoulderX + chestFront * 0.14, shoulderY + H * 0.012);
       ctx.closePath();
       ctx.fill();
+
+      if (outfit.topStyle === "blazer") {
+        // Subtle front blazer button
+        ctx.fillStyle = "#22181c";
+        ctx.beginPath();
+        ctx.arc(waistX + waistFront * 0.64, waistY - H * 0.012, H * 0.0055, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
-    // Varsity jacket contrast ribbed hem & collar stripe
+    if (isBoy && outfit.topStyle === "shirt") {
+      // Crisp pointed dress-shirt collar
+      ctx.fillStyle = outfit.outerHighlight;
+      ctx.beginPath();
+      ctx.moveTo(shoulderX + H * 0.004, shoulderY - H * 0.018);
+      ctx.lineTo(shoulderX + chestFront * 0.72, shoulderY + H * 0.016);
+      ctx.lineTo(shoulderX + chestFront * 0.28, shoulderY + H * 0.022);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle sleek navy necktie
+      if (outfit.tieColor) {
+        ctx.fillStyle = outfit.tieColor;
+        ctx.beginPath();
+        ctx.moveTo(shoulderX + chestFront * 0.56, shoulderY + H * 0.004);
+        ctx.lineTo(shoulderX + chestFront * 0.72, shoulderY + H * 0.008);
+        ctx.lineTo(waistX + waistFront * 0.84, waistY + H * 0.018);
+        ctx.lineTo(waistX + waistFront * 0.72, waistY + H * 0.034);
+        ctx.lineTo(waistX + waistFront * 0.60, waistY + H * 0.018);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Clean leather belt band at hem
+      ctx.fillStyle = "#1b1d24";
+      ctx.fillRect(hipX - waistBack * 0.96, hemY - H * 0.012, (waistBack + waistFront) * 0.95, H * 0.014);
+    }
+
+    if (isBoy && outfit.topStyle === "hoodie") {
+      // Soft folded hood draped neatly behind upper back & neck
+      ctx.fillStyle = outfit.outerShadow;
+      ctx.beginPath();
+      ctx.moveTo(shoulderX - chestBack * 0.35, shoulderY - H * 0.022);
+      ctx.quadraticCurveTo(shoulderX - chestBack * 1.28, shoulderY - H * 0.018, shoulderX - chestBack * 1.15, shoulderY + H * 0.055);
+      ctx.quadraticCurveTo(shoulderX - chestBack * 0.72, shoulderY + H * 0.042, shoulderX - chestBack * 0.45, shoulderY + H * 0.018);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle front kangaroo pocket seam & ribbed hem
+      ctx.fillStyle = outfit.outerShadow;
+      ctx.fillRect(waistX - waistBack * 1.02, hemY - H * 0.015, (waistBack + waistFront) * 0.98, H * 0.015);
+      ctx.strokeStyle = "rgba(242, 240, 236, 0.72)";
+      ctx.lineWidth = Math.max(1.0, H * 0.004);
+      ctx.beginPath();
+      ctx.moveTo(shoulderX + chestFront * 0.62, shoulderY + H * 0.01);
+      ctx.lineTo(shoulderX + chestFront * 0.64, shoulderY + H * 0.072);
+      ctx.stroke();
+    }
+
     if (isBoy && outfit.topStyle === "varsity") {
       ctx.fillStyle = outfit.sleeveColor;
-      ctx.fillRect(waistX - waistBack * 1.08, hemY - H * 0.014, (waistBack + waistFront) * 0.96, H * 0.014);
+      ctx.fillRect(waistX - waistBack * 1.04, hemY - H * 0.014, (waistBack + waistFront) * 0.96, H * 0.014);
     }
 
-    // Girl cardigan pearl buttons / tweed gold buttons & hem trim
+    // Girl outfit details: cardigan/tweed buttons, cozy knit sweater rib, sailor blouse bow
     if (!isBoy && (outfit.topStyle === "cardigan" || outfit.topStyle === "tweed")) {
       ctx.fillStyle = outfit.buttonColor;
-      const btnCount = 3;
-      for (let i = 0; i < btnCount; i++) {
+      for (let i = 0; i < 3; i++) {
         const t = 0.25 + i * 0.26;
         const bx = shoulderX + chestFront * 0.68 * (1 - t * 0.12);
         const by = shoulderY + (hemY - shoulderY) * t;
@@ -764,29 +860,74 @@ window.CoupleWalk.CharacterRenderer = (function () {
         ctx.fill();
       }
       if (outfit.topStyle === "tweed") {
-        // Contrast dark trim along hem & pocket
         ctx.strokeStyle = outfit.innerColor;
         ctx.lineWidth = Math.max(1.3, H * 0.006);
         ctx.beginPath();
-        ctx.moveTo(waistX - waistBack * 1.05, hemY - 1);
+        ctx.moveTo(waistX - waistBack * 1.04, hemY - 1);
         ctx.lineTo(waistX + waistFront * 0.86, hemY - 1);
         ctx.stroke();
       }
     }
 
+    if (!isBoy && outfit.topStyle === "sweater") {
+      // Soft knit turtleneck/ribbed collar & hem band
+      ctx.fillStyle = outfit.outerShadow;
+      ctx.fillRect(waistX - waistBack * 1.08, hemY - H * 0.016, (waistBack + waistFront) * 1.06, H * 0.016);
+      ctx.fillStyle = outfit.outerHighlight;
+      ctx.beginPath();
+      ctx.roundRect(shoulderX - H * 0.022, shoulderY - H * 0.028, H * 0.048, H * 0.026, H * 0.009);
+      ctx.fill();
+    }
+
+    if (!isBoy && outfit.topStyle === "blouse") {
+      // Crisp sailor / peter-pan collar drape
+      ctx.fillStyle = outfit.collarBowColor || "#425e8f";
+      ctx.beginPath();
+      ctx.moveTo(shoulderX - chestBack * 0.88, shoulderY - H * 0.012);
+      ctx.lineTo(shoulderX + chestFront * 0.72, shoulderY + H * 0.018);
+      ctx.lineTo(shoulderX + chestFront * 0.56, shoulderY + H * 0.044);
+      ctx.lineTo(shoulderX - chestBack * 0.96, shoulderY + H * 0.032);
+      ctx.closePath();
+      ctx.fill();
+
+      // Dainty ribbon bow tie at chest
+      const bowX = shoulderX + chestFront * 0.76;
+      const bowY = shoulderY + H * 0.036;
+      ctx.fillStyle = outfit.collarBowColor || "#425e8f";
+      ctx.beginPath();
+      ctx.moveTo(bowX, bowY);
+      ctx.lineTo(bowX + H * 0.022, bowY + H * 0.042);
+      ctx.lineTo(bowX + H * 0.008, bowY + H * 0.045);
+      ctx.lineTo(bowX - H * 0.004, bowY + H * 0.01);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(bowX + H * 0.006, bowY - H * 0.002, H * 0.013, H * 0.008, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     // Subtle fabric shading on back side of torso
-    ctx.fillStyle = "rgba(10, 12, 20, 0.16)";
+    ctx.fillStyle = "rgba(10, 12, 20, 0.14)";
     ctx.beginPath();
-    ctx.moveTo(shoulderX - chestBack, shoulderY - H * 0.012);
-    ctx.quadraticCurveTo(waistX - waistBack * 1.12, waistY, waistX - waistBack * 1.12 + coatSway, hemY);
-    ctx.lineTo(waistX - waistBack * 0.52 + coatSway * 0.5, hemY);
-    ctx.quadraticCurveTo(waistX - waistBack * 0.52, waistY, shoulderX - chestBack * 0.5, shoulderY);
+    ctx.moveTo(shoulderX - chestBack * 0.62, shoulderY - H * 0.012);
+    ctx.bezierCurveTo(
+      shoulderX - chestBack * 1.04, shoulderY + H * 0.02,
+      waistX - waistBack * 1.06, waistY,
+      waistX - waistBack * 1.06 + coatSway, hemY
+    );
+    ctx.lineTo(waistX - waistBack * 0.50 + coatSway * 0.5, hemY);
+    ctx.quadraticCurveTo(waistX - waistBack * 0.50, waistY, shoulderX - chestBack * 0.45, shoulderY);
     ctx.closePath();
     ctx.fill();
 
-    // Crossbody bag / mini shoulder bag accessory!
+    // Crossbody bag / mini shoulder bag accessory
     if (accessories.bag) {
       drawCrossbodyBag(ctx, skel, outfit);
+    }
+
+    // Cozy knitted scarf accessory (wrapped neck + softly fluttering tail behind shoulder)
+    if (accessories.scarf) {
+      drawScarf(ctx, skel, outfit);
     }
 
     // Dynamic golden rim-light along top of shoulder & chest when under streetlamp
@@ -871,24 +1012,24 @@ window.CoupleWalk.CharacterRenderer = (function () {
       drawBoyBackHair(ctx, skel, hairColor, hairStyle, hairBounce);
     }
 
-    // 2. Graceful sculpted neck with soft jaw shadow
-    const neckW = headW * (isBoy ? 0.36 : 0.29);
+    // 2. Graceful sculpted neck extending solidly UP into head (zero gap between jaw & neck!)
+    const neckW = headW * (isBoy ? 0.36 : 0.30);
     ctx.fillStyle = skinBase;
     ctx.beginPath();
-    ctx.moveTo(cx - neckW * 0.65, cy + headH * 0.28);
-    ctx.lineTo(cx + neckW * 0.42, cy + headH * 0.32);
-    ctx.lineTo(shoulderX + neckW * 0.45, shoulderY + H * 0.008);
-    ctx.lineTo(shoulderX - neckW * 0.72, shoulderY + H * 0.008);
+    ctx.moveTo(cx - neckW * 0.68, cy + headH * 0.08);
+    ctx.lineTo(cx + neckW * 0.56, cy + headH * 0.14);
+    ctx.lineTo(shoulderX + neckW * 0.48, shoulderY + H * 0.012);
+    ctx.lineTo(shoulderX - neckW * 0.72, shoulderY + H * 0.012);
     ctx.closePath();
     ctx.fill();
 
-    // Soft cast shadow under chin onto neck
+    // Soft cast shadow tucked delicately right beneath chin onto neck
     ctx.fillStyle = skinShadow;
     ctx.beginPath();
-    ctx.moveTo(cx - neckW * 0.52, cy + headH * 0.34);
-    ctx.lineTo(cx + neckW * 0.42, cy + headH * 0.32);
-    ctx.lineTo(cx + neckW * 0.38, cy + headH * 0.47);
-    ctx.quadraticCurveTo(cx - neckW * 0.1, cy + headH * 0.45, cx - neckW * 0.55, cy + headH * 0.52);
+    ctx.moveTo(cx - neckW * 0.48, cy + headH * 0.24);
+    ctx.lineTo(cx + neckW * 0.48, cy + headH * 0.24);
+    ctx.lineTo(cx + neckW * 0.42, cy + headH * 0.44);
+    ctx.quadraticCurveTo(cx - neckW * 0.06, cy + headH * 0.42, cx - neckW * 0.50, cy + headH * 0.46);
     ctx.closePath();
     ctx.fill();
 
@@ -975,12 +1116,12 @@ window.CoupleWalk.CharacterRenderer = (function () {
       ctx.stroke();
     }
 
-    // Subtle jaw contour line for crisp anime polish
-    ctx.strokeStyle = skinShadow;
-    ctx.lineWidth = Math.max(0.9, H * 0.0038);
+    // Subtle soft jaw contour line (never harsh dark slit under chin!)
+    ctx.strokeStyle = isBoy ? skinShadow : "rgba(214, 166, 146, 0.45)";
+    ctx.lineWidth = Math.max(0.85, H * 0.0032);
     ctx.beginPath();
-    ctx.moveTo(cx + rX * 0.72, cy + rY * 0.75);
-    ctx.quadraticCurveTo(cx + rX * 0.24, cy + rY * 0.76, cx - rX * 0.06, cy + rY * 0.50);
+    ctx.moveTo(cx + rX * 0.62, cy + rY * 0.72);
+    ctx.quadraticCurveTo(cx + rX * 0.22, cy + rY * 0.73, cx - rX * 0.06, cy + rY * 0.48);
     ctx.stroke();
 
     // 4. Refined Side-Profile Eye & Eyebrow (with natural blinking!)
@@ -1001,11 +1142,17 @@ window.CoupleWalk.CharacterRenderer = (function () {
     ctx.stroke();
 
     if (!isBoy) {
-      // Dainty pearl earring
-      ctx.fillStyle = "#fff9f5";
-      ctx.beginPath();
-      ctx.arc(earX + rX * 0.02, earY + rY * 0.22, Math.max(1.5, H * 0.0065), 0, Math.PI * 2);
-      ctx.fill();
+      if (accessories.earrings !== false) {
+        // Dainty gold stud + pearl drop earring
+        ctx.fillStyle = "#e6c47e";
+        ctx.beginPath();
+        ctx.arc(earX + rX * 0.02, earY + rY * 0.18, Math.max(1.0, H * 0.004), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#fff9f5";
+        ctx.beginPath();
+        ctx.arc(earX + rX * 0.02, earY + rY * 0.28, Math.max(1.6, H * 0.0068), 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else {
       // Subtle silver ear stud
       ctx.fillStyle = "#e3e8f0";
@@ -1033,14 +1180,22 @@ window.CoupleWalk.CharacterRenderer = (function () {
       ctx.restore();
     }
 
-    // 7. Front Hair Layer (Crown volume, stylish bangs, side locks & silk highlight)
+    // 7. Front Hair Layer & Stylish Headwear / Headphones
     if (isBoy) {
       drawBoyFrontHair(ctx, skel, hairColor, hairStyle, hairBounce, rimBoost);
       if (accessories.cap) {
         drawBaseballCap(ctx, skel, outfit, rimBoost);
+      } else if (accessories.beanie) {
+        drawBeanie(ctx, skel, outfit, rimBoost);
+      }
+      if (accessories.headphones) {
+        drawHeadphones(ctx, skel, Boolean(accessories.cap || accessories.beanie));
       }
     } else {
       drawGirlFrontHair(ctx, skel, hairColor, hairStyle, hairBounce, rimBoost);
+      if (accessories.beret) {
+        drawBeret(ctx, skel, outfit, rimBoost);
+      }
     }
   }
 
@@ -1158,7 +1313,187 @@ window.CoupleWalk.CharacterRenderer = (function () {
       ctx.quadraticCurveTo(cx - rX * 0.2, cy + rY * 0.9, cx - rX * 0.12, cy + rY * 0.55);
       ctx.closePath();
       ctx.fill();
+    } else if (hairStyle === "two-block") {
+      // Crisp slightly undercut back nape fade
+      ctx.beginPath();
+      ctx.moveTo(cx - rX * 0.36, cy + rY * 0.22);
+      ctx.lineTo(cx - rX * 0.66, cy + rY * 0.62);
+      ctx.lineTo(cx - rX * 0.26, cy + rY * 0.68);
+      ctx.closePath();
+      ctx.fill();
     }
+  }
+
+  function drawScarf(ctx, skel, outfit) {
+    const { H, isBoy, shoulderX, shoulderY, phase } = skel;
+    const wave = Math.sin(phase - 0.6) * (H * 0.012);
+    const scarfCol = outfit.scarfColor || "#e6ddd2";
+    const scarfShadow = darkenHex(scarfCol, 0.86);
+
+    ctx.save();
+    // Trailing fluttering scarf tail behind shoulder
+    ctx.fillStyle = scarfShadow;
+    ctx.beginPath();
+    ctx.moveTo(shoulderX - H * 0.036, shoulderY - H * 0.012);
+    ctx.quadraticCurveTo(shoulderX - H * 0.095 + wave * 0.5, shoulderY + H * 0.048, shoulderX - H * 0.115 + wave, shoulderY + H * 0.135);
+    ctx.lineTo(shoulderX - H * 0.082 + wave * 0.95, shoulderY + H * 0.145);
+    ctx.quadraticCurveTo(shoulderX - H * 0.062 + wave * 0.4, shoulderY + H * 0.06, shoulderX - H * 0.012, shoulderY + H * 0.004);
+    ctx.closePath();
+    ctx.fill();
+
+    // Soft knit neck wrap
+    ctx.fillStyle = scarfCol;
+    ctx.beginPath();
+    ctx.roundRect(shoulderX - H * (isBoy ? 0.048 : 0.040), shoulderY - H * 0.038, H * (isBoy ? 0.104 : 0.088), H * 0.038, H * 0.016);
+    ctx.fill();
+
+    // Subtle folded knit line
+    ctx.strokeStyle = scarfShadow;
+    ctx.lineWidth = Math.max(1.0, H * 0.0042);
+    ctx.beginPath();
+    ctx.moveTo(shoulderX - H * 0.032, shoulderY - H * 0.018);
+    ctx.quadraticCurveTo(shoulderX + H * 0.006, shoulderY - H * 0.010, shoulderX + H * 0.042, shoulderY - H * 0.022);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawBeanie(ctx, skel, outfit, rimBoost) {
+    const { headCenterX: cx, headCenterY: cy, headH, headW } = skel;
+    const rX = headW * 0.5;
+    const rY = headH * 0.5;
+    const beanieCol = outfit.capColor || "#2c313d";
+    const cuffCol = darkenHex(beanieCol, 0.84);
+
+    ctx.save();
+    // Cozy knit dome
+    ctx.fillStyle = beanieCol;
+    ctx.beginPath();
+    ctx.moveTo(cx - rX * 1.14, cy - rY * 0.18);
+    ctx.bezierCurveTo(
+      cx - rX * 1.18, cy - rY * 1.32,
+      cx + rX * 0.82, cy - rY * 1.42,
+      cx + rX * 0.96, cy - rY * 0.42
+    );
+    ctx.closePath();
+    ctx.fill();
+
+    // Folded ribbed cuff band hugging crown
+    ctx.fillStyle = cuffCol;
+    ctx.beginPath();
+    ctx.moveTo(cx - rX * 1.16, cy - rY * 0.14);
+    ctx.quadraticCurveTo(cx - rX * 0.12, cy - rY * 0.58, cx + rX * 0.98, cy - rY * 0.36);
+    ctx.lineTo(cx + rX * 0.94, cy - rY * 0.68);
+    ctx.quadraticCurveTo(cx - rX * 0.14, cy - rY * 0.92, cx - rX * 1.12, cy - rY * 0.48);
+    ctx.closePath();
+    ctx.fill();
+
+    // Ribbed knit seams
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.09)";
+    ctx.lineWidth = 1;
+    for (let i = -3; i <= 2; i++) {
+      const tx = cx + i * rX * 0.28;
+      ctx.beginPath();
+      ctx.moveTo(tx, cy - rY * 0.44);
+      ctx.lineTo(tx - rX * 0.06, cy - rY * 0.72);
+      ctx.stroke();
+    }
+
+    if (rimBoost > 0.06) {
+      ctx.strokeStyle = `rgba(255, 226, 168, ${(rimBoost * 0.48).toFixed(3)})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(cx - rX * 0.72, cy - rY * 1.05);
+      ctx.quadraticCurveTo(cx + rX * 0.18, cy - rY * 1.32, cx + rX * 0.88, cy - rY * 0.62);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawHeadphones(ctx, skel, hasHat) {
+    const { headCenterX: cx, headCenterY: cy, headH, headW } = skel;
+    const rX = headW * 0.5;
+    const rY = headH * 0.5;
+    const earX = cx - rX * 0.10;
+    const earY = cy + rY * 0.14;
+
+    ctx.save();
+    // Sleek metallic headband arc (nestles flush over hat crown when wearing cap/beanie)
+    ctx.strokeStyle = "#cfd5e2";
+    ctx.lineWidth = Math.max(2.3, headH * 0.070);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    if (hasHat) {
+      ctx.moveTo(earX - rX * 0.02, earY - rY * 0.16);
+      ctx.bezierCurveTo(
+        cx - rX * 0.22, cy - rY * 1.18,
+        cx + rX * 0.02, cy - rY * 1.24,
+        cx + rX * 0.10, cy - rY * 1.06
+      );
+    } else {
+      ctx.moveTo(earX, earY - rY * 0.15);
+      ctx.bezierCurveTo(
+        cx - rX * 0.26, cy - rY * 1.30,
+        cx + rX * 0.08, cy - rY * 1.30,
+        cx + rX * 0.18, cy - rY * 1.08
+      );
+    }
+    ctx.stroke();
+
+    // Cushioned matte ear cup
+    ctx.fillStyle = "#1d2029";
+    ctx.beginPath();
+    ctx.ellipse(earX, earY, rX * 0.29, rY * 0.34, -0.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Brushed metallic outer ring accent
+    ctx.strokeStyle = "#a8b2c7";
+    ctx.lineWidth = Math.max(1.2, headH * 0.032);
+    ctx.beginPath();
+    ctx.ellipse(earX, earY, rX * 0.18, rY * 0.22, -0.1, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawBeret(ctx, skel, outfit, rimBoost) {
+    const { headCenterX: cx, headCenterY: cy, headH, headW } = skel;
+    const rX = headW * 0.5;
+    const rY = headH * 0.5;
+    const beretCol = outfit.beretColor || "#e8dfd2";
+    const beretDark = darkenHex(beretCol, 0.84);
+
+    ctx.save();
+    ctx.translate(cx - rX * 0.18, cy - rY * 0.88);
+    ctx.rotate(-0.20);
+
+    // Base band hugging hair
+    ctx.fillStyle = beretDark;
+    ctx.beginPath();
+    ctx.ellipse(0, rY * 0.14, rX * 0.96, rY * 0.24, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft puffed French wool dome
+    ctx.fillStyle = beretCol;
+    ctx.beginPath();
+    ctx.ellipse(-rX * 0.08, -rY * 0.04, rX * 1.22, rY * 0.42, -0.05, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cute wool stem on top
+    ctx.strokeStyle = beretDark;
+    ctx.lineWidth = Math.max(1.8, headH * 0.048);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-rX * 0.10, -rY * 0.44);
+    ctx.quadraticCurveTo(-rX * 0.14, -rY * 0.58, -rX * 0.06, -rY * 0.62);
+    ctx.stroke();
+
+    if (rimBoost > 0.06) {
+      ctx.strokeStyle = `rgba(255, 228, 174, ${(rimBoost * 0.48).toFixed(3)})`;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(-rX * 0.08, -rY * 0.04, rX * 1.12, rY * 0.34, -0.05, Math.PI * 1.12, Math.PI * 1.88);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function drawBoyFrontHair(ctx, skel, hairColor, hairStyle, bounce, rimBoost) {
@@ -1187,6 +1522,22 @@ window.CoupleWalk.CharacterRenderer = (function () {
       ctx.quadraticCurveTo(cx + rX * 1.08, cy - rY * 0.88, cx + rX * 1.16, cy - rY * 0.16 + bounce * 0.6);
       ctx.quadraticCurveTo(cx + rX * 0.86, cy - rY * 0.38, cx + rX * 0.66, cy - rY * 0.04 + bounce * 0.5);
       ctx.quadraticCurveTo(cx + rX * 0.38, cy - rY * 0.24, cx + rX * 0.12, cy + rY * 0.35);
+    } else if (hairStyle === "fluffy-curls") {
+      // Soft cloud-like Korean perm curls framing forehead
+      ctx.quadraticCurveTo(cx + rX * 1.14, cy - rY * 1.02, cx + rX * 1.16, cy - rY * 0.46 + bounce * 0.5);
+      ctx.quadraticCurveTo(cx + rX * 1.24, cy - rY * 0.18, cx + rX * 0.96, cy - rY * 0.16 + bounce * 0.4);
+      ctx.quadraticCurveTo(cx + rX * 0.82, cy - rY * 0.42, cx + rX * 0.62, cy - rY * 0.14);
+      ctx.quadraticCurveTo(cx + rX * 0.36, cy - rY * 0.36, cx + rX * 0.10, cy + rY * 0.14);
+    } else if (hairStyle === "slick-back") {
+      // Clean high-forehead CEO swept-back profile
+      ctx.quadraticCurveTo(cx + rX * 0.96, cy - rY * 1.08, cx + rX * 0.92, cy - rY * 0.58);
+      ctx.quadraticCurveTo(cx + rX * 0.58, cy - rY * 0.72, cx + rX * 0.28, cy - rY * 0.38);
+      ctx.quadraticCurveTo(cx + rX * 0.14, cy - rY * 0.18, cx + rX * 0.04, cy + rY * 0.08);
+    } else if (hairStyle === "two-block") {
+      // Neat straight Korean two-block bangs
+      ctx.quadraticCurveTo(cx + rX * 1.08, cy - rY * 0.92, cx + rX * 1.12, cy - rY * 0.30 + bounce * 0.35);
+      ctx.lineTo(cx + rX * 0.58, cy - rY * 0.26 + bounce * 0.3);
+      ctx.quadraticCurveTo(cx + rX * 0.26, cy - rY * 0.28, cx + rX * 0.06, cy + rY * 0.10);
     } else {
       // Korean Comma bangs (classic handsome K-drama silhouette!)
       ctx.quadraticCurveTo(cx + rX * 1.06, cy - rY * 0.92, cx + rX * 1.14, cy - rY * 0.18 + bounce * 0.5);
@@ -1304,14 +1655,102 @@ window.CoupleWalk.CharacterRenderer = (function () {
         drawHairRibbon(ctx, bunX + rX * 0.16, bunY + rY * 0.26, H, outfit.ribbonColor, wave);
       }
 
-      // Soft loose nape tendrils
+      // Soft loose nape tendrils tucked cleanly behind jawline
       ctx.fillStyle = hairColor.shadow;
       ctx.beginPath();
-      ctx.moveTo(cx - rX * 0.48, cy + rY * 0.42);
-      ctx.quadraticCurveTo(cx - rX * 0.82, cy + rY * 0.78, cx - rX * 0.72 + wave * 0.3, cy + rY * 1.12);
-      ctx.quadraticCurveTo(cx - rX * 0.48, cy + rY * 0.82, cx - rX * 0.34, cy + rY * 0.5);
+      ctx.moveTo(cx - rX * 0.54, cy + rY * 0.38);
+      ctx.quadraticCurveTo(cx - rX * 0.84, cy + rY * 0.74, cx - rX * 0.74 + wave * 0.3, cy + rY * 1.05);
+      ctx.quadraticCurveTo(cx - rX * 0.54, cy + rY * 0.78, cx - rX * 0.40, cy + rY * 0.46);
       ctx.closePath();
       ctx.fill();
+    } else if (hairStyle === "high-ponytail") {
+      // Energetic flowing high ponytail bouncing smoothly as she walks
+      const tieX = cx - rX * 0.86;
+      const tieY = cy - rY * 0.52 + bounce * 0.4;
+      const tailLen = H * 0.23;
+
+      ctx.fillStyle = hairColor.shadow;
+      ctx.beginPath();
+      ctx.moveTo(tieX, tieY);
+      ctx.bezierCurveTo(
+        tieX - rX * 1.18, tieY - rY * 0.18,
+        tieX - rX * 1.38 + wave * 0.7, tieY + tailLen * 0.52,
+        tieX - rX * 0.88 + wave * 1.3, tieY + tailLen
+      );
+      ctx.quadraticCurveTo(tieX - rX * 0.42 + wave * 0.65, tieY + tailLen * 0.54, tieX + rX * 0.08, tieY + rY * 0.22);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = hairColor.base;
+      ctx.beginPath();
+      ctx.moveTo(tieX, tieY);
+      ctx.bezierCurveTo(
+        tieX - rX * 1.02, tieY - rY * 0.12,
+        tieX - rX * 1.16 + wave * 0.6, tieY + tailLen * 0.50,
+        tieX - rX * 0.72 + wave * 1.15, tieY + tailLen * 0.90
+      );
+      ctx.quadraticCurveTo(tieX - rX * 0.32 + wave * 0.5, tieY + tailLen * 0.46, tieX + rX * 0.08, tieY + rY * 0.14);
+      ctx.closePath();
+      ctx.fill();
+
+      if (accessories.ribbon) {
+        drawHairRibbon(ctx, tieX, tieY + rY * 0.06, H, outfit.ribbonColor, wave);
+      }
+    } else if (hairStyle === "short-bob") {
+      // Chic jawline-grazing Korean C-curl bob
+      ctx.fillStyle = hairColor.shadow;
+      ctx.beginPath();
+      ctx.moveTo(cx - rX * 0.38, cy - rY * 0.56);
+      ctx.bezierCurveTo(
+        cx - rX * 1.34, cy - rY * 0.12,
+        cx - rX * 1.42 + wave * 0.3, cy + rY * 0.86,
+        cx - rX * 0.58 + wave * 0.2, cy + rY * 1.08
+      );
+      ctx.quadraticCurveTo(cx - rX * 0.28, cy + rY * 0.86, cx - rX * 0.32, cy + rY * 0.32);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = hairColor.base;
+      ctx.beginPath();
+      ctx.moveTo(cx - rX * 0.44, cy - rY * 0.48);
+      ctx.bezierCurveTo(
+        cx - rX * 1.24, cy - rY * 0.06,
+        cx - rX * 1.28 + wave * 0.25, cy + rY * 0.78,
+        cx - rX * 0.54 + wave * 0.18, cy + rY * 1.02
+      );
+      ctx.quadraticCurveTo(cx - rX * 0.36, cy + rY * 0.74, cx - rX * 0.36, cy + rY * 0.32);
+      ctx.closePath();
+      ctx.fill();
+
+      if (accessories.ribbon) {
+        drawHairRibbon(ctx, cx - rX * 0.78, cy - rY * 0.36, H * 0.82, outfit.ribbonColor, wave * 0.5);
+      }
+    } else if (hairStyle === "low-braid") {
+      // Romantic sculpted side/back braided plait cascading down with gentle sway
+      const startX = cx - rX * 0.68;
+      const startY = cy + rY * 0.34;
+      const segs = 6;
+      for (let i = 0; i < segs; i++) {
+        const t = i / (segs - 1);
+        const bx = startX - rX * 0.16 * t + wave * t * 0.75;
+        const by = startY + i * (H * 0.036);
+        const rx = rX * (0.28 - t * 0.08);
+        const ry = rY * (0.24 - t * 0.05);
+        ctx.fillStyle = i % 2 === 0 ? hairColor.base : hairColor.shadow;
+        ctx.beginPath();
+        ctx.ellipse(bx, by, rx, ry, i % 2 === 0 ? 0.32 : -0.32, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Cute hair tie & wispy tail tip
+      const tipX = startX - rX * 0.16 + wave * 0.78;
+      const tipY = startY + segs * (H * 0.035);
+      ctx.fillStyle = hairColor.base;
+      ctx.beginPath();
+      ctx.ellipse(tipX + wave * 0.15, tipY + rY * 0.18, rX * 0.14, rY * 0.24, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+      if (accessories.ribbon) {
+        drawHairRibbon(ctx, tipX, tipY - rY * 0.02, H * 0.78, outfit.ribbonColor, wave * 0.6);
+      }
     } else if (hairStyle === "long-wave") {
       // Luxurious long flowing wavy hair streaming down past shoulders
       const hairLen = H * 0.29;
@@ -1421,8 +1860,8 @@ window.CoupleWalk.CharacterRenderer = (function () {
 
     ctx.fillStyle = hairColor.base;
     ctx.beginPath();
-    // Fuller, lusher rounded crown & soft Korean wispy bangs (mái bay / mái thưa)
-    ctx.moveTo(cx - rX * 0.24, cy + rY * 0.50);
+    // Tucked smoothly behind ear/jawline so no dark sliver pokes under chin
+    ctx.moveTo(cx - rX * 0.32, cy + rY * 0.42);
     ctx.quadraticCurveTo(cx - rX * 1.12, cy + rY * 0.36, cx - rX * 1.14, cy - rY * 0.24);
     ctx.bezierCurveTo(
       cx - rX * 1.14, cy - rY * 1.12,
@@ -1433,8 +1872,8 @@ window.CoupleWalk.CharacterRenderer = (function () {
     ctx.quadraticCurveTo(cx + rX * 1.06, cy - rY * 0.90, cx + rX * 1.04, cy - rY * 0.34 + bounce * 0.42);
     ctx.quadraticCurveTo(cx + rX * 0.86, cy - rY * 0.56, cx + rX * 0.68, cy - rY * 0.28 + bounce * 0.32);
     ctx.quadraticCurveTo(cx + rX * 0.50, cy - rY * 0.62, cx + rX * 0.30, cy - rY * 0.20);
-    ctx.quadraticCurveTo(cx + rX * 0.06, cy - rY * 0.36, cx - rX * 0.10, cy - rY * 0.06);
-    ctx.quadraticCurveTo(cx - rX * 0.26, cy + rY * 0.22, cx - rX * 0.24, cy + rY * 0.50);
+    ctx.quadraticCurveTo(cx + rX * 0.06, cy - rY * 0.36, cx - rX * 0.14, cy - rY * 0.06);
+    ctx.quadraticCurveTo(cx - rX * 0.34, cy + rY * 0.18, cx - rX * 0.32, cy + rY * 0.42);
     ctx.closePath();
     ctx.fill();
 
@@ -1534,21 +1973,50 @@ window.CoupleWalk.CharacterRenderer = (function () {
     ctx.restore();
   }
 
-  // Draw clasped hands highlight detail when couple is holding hands
+  // Tender, sculpted interlocked hands clasp (single clean silhouette — zero triple-blob overlap!)
   function drawClaspedHands(ctx, clasp, H) {
+    const cx = clasp.claspX;
+    const cy = clasp.claspY;
+    const angle = (clasp.trailingAngle + clasp.leadingAngle) * 0.22 - 0.18;
+    const girlSkin = "#fce0d0";
+    const boySkin = "#f2d2bc";
+    const boyInBack = !clasp.trailingIsBoy;
+
     ctx.save();
-    ctx.fillStyle = "#f9dbca";
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+
+    // Subtle soft shadow right behind clasp for depth
+    ctx.fillStyle = "rgba(18, 12, 22, 0.22)";
     ctx.beginPath();
-    ctx.ellipse(clasp.claspX, clasp.claspY, H * 0.022, H * 0.015, 0.1, 0, Math.PI * 2);
+    ctx.ellipse(0, H * 0.004, H * 0.025, H * 0.017, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle interlocked fingers line
-    ctx.strokeStyle = "rgba(182, 128, 108, 0.55)";
-    ctx.lineWidth = 1;
+    // Inner (back) partner's softly cupped palm
+    ctx.fillStyle = boyInBack ? boySkin : girlSkin;
     ctx.beginPath();
-    ctx.moveTo(clasp.claspX - H * 0.008, clasp.claspY - H * 0.004);
-    ctx.lineTo(clasp.claspX + H * 0.008, clasp.claspY + H * 0.005);
+    ctx.ellipse(-H * 0.002, H * 0.003, H * 0.020, H * 0.014, -0.18, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer (front) partner's hand wrapping lovingly across
+    ctx.fillStyle = boyInBack ? girlSkin : boySkin;
+    ctx.beginPath();
+    ctx.ellipse(H * 0.003, -H * 0.002, H * 0.022, H * 0.013, 0.16, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Delicate thumb curve + interlocked finger seams
+    ctx.strokeStyle = "rgba(170, 118, 98, 0.52)";
+    ctx.lineWidth = Math.max(0.9, H * 0.0036);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-H * 0.009, H * 0.004);
+    ctx.quadraticCurveTo(0, H * 0.010, H * 0.011, H * 0.005);
+    ctx.moveTo(-H * 0.002, -H * 0.004);
+    ctx.quadraticCurveTo(H * 0.005, 0, H * 0.004, H * 0.008);
+    ctx.moveTo(H * 0.006, -H * 0.005);
+    ctx.quadraticCurveTo(H * 0.012, -H * 0.001, H * 0.011, H * 0.006);
     ctx.stroke();
+
     ctx.restore();
   }
 

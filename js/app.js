@@ -16,18 +16,26 @@
       hairStyleId: "comma",
       hairColorId: "obsidian",
       cap: true,
+      beanie: false,
       bag: true,
-      glasses: false
+      glasses: false,
+      scarf: false,
+      headphones: false
     },
     girl: {
       outfitId: "pastel-cardigan",
       hairStyleId: "high-bun",
       hairColorId: "espresso",
       ribbon: true,
+      beret: false,
       bag: false,
-      glasses: false
+      glasses: false,
+      scarf: false,
+      earrings: true
     }
   };
+
+  let comboIndex = 0;
 
   function cloneState(src) {
     return JSON.parse(JSON.stringify(src));
@@ -63,13 +71,21 @@
   const holdHandsBtn = document.getElementById("holdHandsBtn");
 
   const boyCapToggle = document.getElementById("boyCapToggle");
+  const boyBeanieToggle = document.getElementById("boyBeanieToggle");
   const boyBagToggle = document.getElementById("boyBagToggle");
   const boyGlassesToggle = document.getElementById("boyGlassesToggle");
+  const boyScarfToggle = document.getElementById("boyScarfToggle");
+  const boyHeadphonesToggle = document.getElementById("boyHeadphonesToggle");
 
   const girlRibbonToggle = document.getElementById("girlRibbonToggle");
+  const girlBeretToggle = document.getElementById("girlBeretToggle");
   const girlBagToggle = document.getElementById("girlBagToggle");
   const girlGlassesToggle = document.getElementById("girlGlassesToggle");
+  const girlScarfToggle = document.getElementById("girlScarfToggle");
+  const girlEarringsToggle = document.getElementById("girlEarringsToggle");
 
+  const matchComboBtn = document.getElementById("matchComboBtn");
+  const randomStyleBtn = document.getElementById("randomStyleBtn");
   const swapOrderBtn = document.getElementById("swapOrderBtn");
   const resetDefaultBtn = document.getElementById("resetDefaultBtn");
 
@@ -123,12 +139,18 @@
     holdHandsBtn.setAttribute("aria-pressed", String(state.holdHands));
 
     boyCapToggle.classList.toggle("active", state.boy.cap);
+    boyBeanieToggle.classList.toggle("active", state.boy.beanie);
     boyBagToggle.classList.toggle("active", state.boy.bag);
     boyGlassesToggle.classList.toggle("active", state.boy.glasses);
+    boyScarfToggle.classList.toggle("active", state.boy.scarf);
+    boyHeadphonesToggle.classList.toggle("active", state.boy.headphones);
 
     girlRibbonToggle.classList.toggle("active", state.girl.ribbon);
+    girlBeretToggle.classList.toggle("active", state.girl.beret);
     girlBagToggle.classList.toggle("active", state.girl.bag);
     girlGlassesToggle.classList.toggle("active", state.girl.glasses);
+    girlScarfToggle.classList.toggle("active", state.girl.scarf);
+    girlEarringsToggle.classList.toggle("active", state.girl.earrings);
 
     swapOrderBtn.classList.toggle("active", state.swapOrder);
 
@@ -261,9 +283,17 @@
       });
     });
 
-    // Accessory toggles
+    // Accessory toggles (cap & beanie mutually exclusive so hats never stack)
     boyCapToggle.addEventListener("click", () => {
       state.boy.cap = !state.boy.cap;
+      if (state.boy.cap) state.boy.beanie = false;
+      boyCapToggle.classList.toggle("active", state.boy.cap);
+      boyBeanieToggle.classList.toggle("active", state.boy.beanie);
+    });
+    boyBeanieToggle.addEventListener("click", () => {
+      state.boy.beanie = !state.boy.beanie;
+      if (state.boy.beanie) state.boy.cap = false;
+      boyBeanieToggle.classList.toggle("active", state.boy.beanie);
       boyCapToggle.classList.toggle("active", state.boy.cap);
     });
     boyBagToggle.addEventListener("click", () => {
@@ -274,10 +304,22 @@
       state.boy.glasses = !state.boy.glasses;
       boyGlassesToggle.classList.toggle("active", state.boy.glasses);
     });
+    boyScarfToggle.addEventListener("click", () => {
+      state.boy.scarf = !state.boy.scarf;
+      boyScarfToggle.classList.toggle("active", state.boy.scarf);
+    });
+    boyHeadphonesToggle.addEventListener("click", () => {
+      state.boy.headphones = !state.boy.headphones;
+      boyHeadphonesToggle.classList.toggle("active", state.boy.headphones);
+    });
 
     girlRibbonToggle.addEventListener("click", () => {
       state.girl.ribbon = !state.girl.ribbon;
       girlRibbonToggle.classList.toggle("active", state.girl.ribbon);
+    });
+    girlBeretToggle.addEventListener("click", () => {
+      state.girl.beret = !state.girl.beret;
+      girlBeretToggle.classList.toggle("active", state.girl.beret);
     });
     girlBagToggle.addEventListener("click", () => {
       state.girl.bag = !state.girl.bag;
@@ -286,6 +328,52 @@
     girlGlassesToggle.addEventListener("click", () => {
       state.girl.glasses = !state.girl.glasses;
       girlGlassesToggle.classList.toggle("active", state.girl.glasses);
+    });
+    girlScarfToggle.addEventListener("click", () => {
+      state.girl.scarf = !state.girl.scarf;
+      girlScarfToggle.classList.toggle("active", state.girl.scarf);
+    });
+    girlEarringsToggle.addEventListener("click", () => {
+      state.girl.earrings = !state.girl.earrings;
+      girlEarringsToggle.classList.toggle("active", state.girl.earrings);
+    });
+
+    // Quick curated matching couple look ("Phối đồ đôi")
+    matchComboBtn.addEventListener("click", () => {
+      comboIndex = (comboIndex + 1) % PRESETS.coupleCombos.length;
+      const combo = PRESETS.coupleCombos[comboIndex];
+      state.boy = Object.assign({}, state.boy, combo.boy);
+      state.girl = Object.assign({}, state.girl, combo.girl);
+      syncAllControlsFromState();
+    });
+
+    // Random tasteful mix-and-match ("Ngẫu nhiên")
+    const pickRandom = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    randomStyleBtn.addEventListener("click", () => {
+      const boyHat = Math.random();
+      state.boy = {
+        outfitId: pickRandom(PRESETS.boyOutfits).id,
+        hairStyleId: pickRandom(PRESETS.boyHairStyles).id,
+        hairColorId: pickRandom(PRESETS.hairColors).id,
+        cap: boyHat < 0.3,
+        beanie: boyHat >= 0.3 && boyHat < 0.55,
+        bag: Math.random() < 0.55,
+        glasses: Math.random() < 0.35,
+        scarf: Math.random() < 0.35,
+        headphones: Math.random() < 0.35
+      };
+      state.girl = {
+        outfitId: pickRandom(PRESETS.girlOutfits).id,
+        hairStyleId: pickRandom(PRESETS.girlHairStyles).id,
+        hairColorId: pickRandom(PRESETS.hairColors).id,
+        ribbon: Math.random() < 0.65,
+        beret: Math.random() < 0.35,
+        bag: Math.random() < 0.6,
+        glasses: Math.random() < 0.25,
+        scarf: Math.random() < 0.35,
+        earrings: Math.random() < 0.75
+      };
+      syncAllControlsFromState();
     });
 
     // Speed buttons
@@ -360,8 +448,8 @@
     // 1. Parallax night street, city skyline, streetlamp poles, sidewalk & road
     SceneRenderer.drawBackground(ctx, layout, mood, anim.scrollPx, anim.timeSec);
 
-    // 2. Couple layout & calibrated skeletons
-    const spacing = state.holdHands ? layout.coupleSpacing * 0.78 : layout.coupleSpacing * 1.15;
+    // 2. Couple layout & calibrated skeletons (closer intimate side-by-side when holding hands!)
+    const spacing = state.holdHands ? layout.coupleSpacing * 0.58 : layout.coupleSpacing * 1.15;
     const leftX = layout.centerX - spacing * 0.5;
     const rightX = layout.centerX + spacing * 0.5;
 
@@ -409,8 +497,11 @@
       hairColor: findById(PRESETS.hairColors, state.boy.hairColorId),
       accessories: {
         cap: state.boy.cap,
+        beanie: state.boy.beanie,
         bag: state.boy.bag,
-        glasses: state.boy.glasses
+        glasses: state.boy.glasses,
+        scarf: state.boy.scarf,
+        headphones: state.boy.headphones
       }
     };
 
@@ -420,8 +511,11 @@
       hairColor: findById(PRESETS.hairColors, state.girl.hairColorId),
       accessories: {
         ribbon: state.girl.ribbon,
+        beret: state.girl.beret,
         bag: state.girl.bag,
-        glasses: state.girl.glasses
+        glasses: state.girl.glasses,
+        scarf: state.girl.scarf,
+        earrings: state.girl.earrings
       }
     };
 

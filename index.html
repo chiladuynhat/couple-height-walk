@@ -36,7 +36,7 @@
       </div>
     </section>
 
-    <!-- Primary Height Sliders (faithful to reference video layout) -->
+    <!-- Primary Height Sliders -->
     <section class="controls-card" aria-label="Điều chỉnh chiều cao">
       <div class="slider-group">
         <div class="slider-header">
@@ -67,12 +67,18 @@
       </div>
     </section>
 
-    <!-- Styling & Atmosphere Panel -->
+    <!-- Styling & Atmosphere Studio -->
     <section class="studio-card" aria-label="Tùy chỉnh trang phục và bối cảnh">
-      <div class="studio-tabs" role="tablist">
-        <button class="studio-tab active" type="button" role="tab" aria-selected="true" data-tab="boy">Bạn nam</button>
-        <button class="studio-tab" type="button" role="tab" aria-selected="false" data-tab="girl">Bạn nữ</button>
-        <button class="studio-tab" type="button" role="tab" aria-selected="false" data-tab="scene">Bối cảnh</button>
+      <div class="studio-top-bar">
+        <div class="studio-tabs" role="tablist">
+          <button class="studio-tab active" type="button" role="tab" aria-selected="true" data-tab="boy">Bạn nam</button>
+          <button class="studio-tab" type="button" role="tab" aria-selected="false" data-tab="girl">Bạn nữ</button>
+          <button class="studio-tab" type="button" role="tab" aria-selected="false" data-tab="scene">Bối cảnh</button>
+        </div>
+        <div class="studio-quick-actions">
+          <button id="matchComboBtn" class="quick-action-btn" type="button" title="Đổi set đồ đôi hợp gu">Phối đồ đôi</button>
+          <button id="randomStyleBtn" class="quick-action-btn" type="button" title="Phối ngẫu nhiên tóc, outfit & phụ kiện">Ngẫu nhiên</button>
+        </div>
       </div>
 
       <!-- Boy customization -->
@@ -85,18 +91,19 @@
           <span class="option-title">Kiểu tóc</span>
           <div class="chip-grid" id="boyHairStyleGrid"></div>
         </div>
-        <div class="option-row inline-split">
-          <div class="split-col">
-            <span class="option-title">Màu tóc</span>
-            <div class="swatch-row" id="boyHairColorRow"></div>
-          </div>
-          <div class="split-col">
-            <span class="option-title">Phụ kiện</span>
-            <div class="toggle-row">
-              <button class="mini-toggle active" type="button" id="boyCapToggle">Mũ lưỡi trai</button>
-              <button class="mini-toggle active" type="button" id="boyBagToggle">Túi đeo chéo</button>
-              <button class="mini-toggle" type="button" id="boyGlassesToggle">Kính cận</button>
-            </div>
+        <div class="option-row">
+          <span class="option-title">Màu tóc</span>
+          <div class="swatch-row" id="boyHairColorRow"></div>
+        </div>
+        <div class="option-row">
+          <span class="option-title">Phụ kiện</span>
+          <div class="toggle-row">
+            <button class="mini-toggle active" type="button" id="boyCapToggle">Mũ lưỡi trai</button>
+            <button class="mini-toggle" type="button" id="boyBeanieToggle">Mũ len Beanie</button>
+            <button class="mini-toggle active" type="button" id="boyBagToggle">Túi đeo chéo</button>
+            <button class="mini-toggle" type="button" id="boyGlassesToggle">Kính cận</button>
+            <button class="mini-toggle" type="button" id="boyScarfToggle">Khăn choàng</button>
+            <button class="mini-toggle" type="button" id="boyHeadphonesToggle">Tai nghe</button>
           </div>
         </div>
       </div>
@@ -111,18 +118,19 @@
           <span class="option-title">Kiểu tóc</span>
           <div class="chip-grid" id="girlHairStyleGrid"></div>
         </div>
-        <div class="option-row inline-split">
-          <div class="split-col">
-            <span class="option-title">Màu tóc</span>
-            <div class="swatch-row" id="girlHairColorRow"></div>
-          </div>
-          <div class="split-col">
-            <span class="option-title">Phụ kiện</span>
-            <div class="toggle-row">
-              <button class="mini-toggle active" type="button" id="girlRibbonToggle">Nơ tóc</button>
-              <button class="mini-toggle" type="button" id="girlBagToggle">Túi mini</button>
-              <button class="mini-toggle" type="button" id="girlGlassesToggle">Kính mắt</button>
-            </div>
+        <div class="option-row">
+          <span class="option-title">Màu tóc</span>
+          <div class="swatch-row" id="girlHairColorRow"></div>
+        </div>
+        <div class="option-row">
+          <span class="option-title">Phụ kiện</span>
+          <div class="toggle-row">
+            <button class="mini-toggle active" type="button" id="girlRibbonToggle">Nơ tóc</button>
+            <button class="mini-toggle" type="button" id="girlBeretToggle">Mũ nồi Beret</button>
+            <button class="mini-toggle" type="button" id="girlBagToggle">Túi mini</button>
+            <button class="mini-toggle" type="button" id="girlGlassesToggle">Kính mắt</button>
+            <button class="mini-toggle" type="button" id="girlScarfToggle">Khăn len ấm</button>
+            <button class="mini-toggle active" type="button" id="girlEarringsToggle">Khuyên ngọc</button>
           </div>
         </div>
       </div>
@@ -145,7 +153,7 @@
           <div class="split-col">
             <span class="option-title">Vị trí đứng</span>
             <div class="toggle-row">
-              <button class="mini-toggle active" type="button" id="swapOrderBtn">Đổi vị trí nam / nữ</button>
+              <button class="mini-toggle" type="button" id="swapOrderBtn">Đổi vị trí nam / nữ</button>
               <button class="mini-toggle" type="button" id="resetDefaultBtn">Mặc định</button>
             </div>
           </div>

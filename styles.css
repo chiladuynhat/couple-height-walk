@@ -292,14 +292,52 @@ body {
   gap: 16px;
 }
 
+.studio-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .studio-tabs {
+  flex: 1 1 250px;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  gap: 5px;
   background: #141821;
   padding: 4px;
   border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.studio-quick-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.quick-action-btn {
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(132, 186, 246, 0.28);
+  background: rgba(132, 186, 246, 0.11);
+  color: #dcecff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.quick-action-btn:hover {
+  background: rgba(132, 186, 246, 0.2);
+  border-color: rgba(132, 186, 246, 0.48);
+}
+
+.quick-action-btn:active {
+  transform: scale(0.97);
 }
 
 .studio-tab {
@@ -478,7 +516,13 @@ body {
   }
 
   .chip-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .studio-quick-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
   }
 }
 

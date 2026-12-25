@@ -22,7 +22,8 @@ window.CoupleWalk.PRESETS = {
       bagColor: "#f3efe8",
       bagStrap: "#191c24",
       capColor: "#d4c4b0",
-      capBrim: "#b9a690"
+      capBrim: "#b9a690",
+      scarfColor: "#d8c8b6"
     },
     {
       id: "trench-gentleman",
@@ -44,7 +45,8 @@ window.CoupleWalk.PRESETS = {
       bagColor: "#332620",
       bagStrap: "#231a16",
       capColor: "#2a2d36",
-      capBrim: "#1d1f26"
+      capBrim: "#1d1f26",
+      scarfColor: "#ebe2d5"
     },
     {
       id: "varsity-clean",
@@ -67,7 +69,78 @@ window.CoupleWalk.PRESETS = {
       bagColor: "#232a36",
       bagStrap: "#151921",
       capColor: "#243a58",
-      capBrim: "#192940"
+      capBrim: "#192940",
+      scarfColor: "#cad5e6"
+    },
+    {
+      id: "white-shirt",
+      name: "Sơ Mi Trắng Học Trưởng",
+      swatch: "linear-gradient(135deg, #f4f5f8 55%, #2b3040 55%)",
+      topStyle: "shirt",
+      outerColor: "#f1f3f7",
+      outerShadow: "#d4dae4",
+      outerHighlight: "#ffffff",
+      innerColor: "#ffffff",
+      collarColor: "#e4e8f0",
+      tieColor: "#29334d",
+      pantsStyle: "tailored",
+      pantsColor: "#272c3a",
+      pantsShadow: "#191d27",
+      shoeStyle: "loafer",
+      shoeColor: "#22242d",
+      shoeAccent: "#454a5c",
+      soleColor: "#14161c",
+      bagColor: "#232732",
+      bagStrap: "#161921",
+      capColor: "#2d3342",
+      capBrim: "#1e232e",
+      scarfColor: "#8f9bb3"
+    },
+    {
+      id: "hoodie-street",
+      name: "Hoodie Streetwear",
+      swatch: "linear-gradient(135deg, #5e746d 55%, #2a2f3a 55%)",
+      topStyle: "hoodie",
+      outerColor: "#5b716a",
+      outerShadow: "#41524d",
+      outerHighlight: "#758f87",
+      innerColor: "#f2f0ec",
+      collarColor: "#4d615b",
+      pantsStyle: "relaxed",
+      pantsColor: "#252932",
+      pantsShadow: "#181b22",
+      shoeStyle: "sneaker",
+      shoeColor: "#eceae4",
+      shoeAccent: "#5b716a",
+      soleColor: "#cbc8c0",
+      bagColor: "#1f232b",
+      bagStrap: "#14161b",
+      capColor: "#2b303a",
+      capBrim: "#1c2028",
+      scarfColor: "#e8e3d9"
+    },
+    {
+      id: "blazer-date",
+      name: "Blazer Hẹn Hò",
+      swatch: "linear-gradient(135deg, #433238 55%, #e5dcd0 55%)",
+      topStyle: "blazer",
+      outerColor: "#443239",
+      outerShadow: "#2e2026",
+      outerHighlight: "#5e4650",
+      innerColor: "#f6f3ef",
+      collarColor: "#f6f3ef",
+      pantsStyle: "tailored",
+      pantsColor: "#dfd5c7",
+      pantsShadow: "#bdb1a1",
+      shoeStyle: "loafer",
+      shoeColor: "#3a2924",
+      shoeAccent: "#5e433a",
+      soleColor: "#211714",
+      bagColor: "#3a2924",
+      bagStrap: "#261a17",
+      capColor: "#443239",
+      capBrim: "#2e2026",
+      scarfColor: "#f0e5d8"
     }
   ],
 
@@ -90,6 +163,8 @@ window.CoupleWalk.PRESETS = {
       shoeAccent: "#f1a7bd",
       soleColor: "#e2dde0",
       ribbonColor: "#f29ab4",
+      beretColor: "#f3b5c7",
+      scarfColor: "#fff4f7",
       bagColor: "#fff7f9",
       bagStrap: "#d7b4be"
     },
@@ -112,6 +187,8 @@ window.CoupleWalk.PRESETS = {
       shoeAccent: "#e4be73",
       soleColor: "#171419",
       ribbonColor: "#353b54",
+      beretColor: "#e8dfd2",
+      scarfColor: "#f4ede4",
       bagColor: "#2b2730",
       bagStrap: "#d9b772"
     },
@@ -133,21 +210,101 @@ window.CoupleWalk.PRESETS = {
       shoeAccent: "#b994cf",
       soleColor: "#d9cadc",
       ribbonColor: "#f3e5f8",
+      beretColor: "#d7bce8",
+      scarfColor: "#f6eefb",
       bagColor: "#f7f0f9",
       bagStrap: "#d2b6de"
+    },
+    {
+      id: "oversized-sweater",
+      name: "Len Kem & Váy Mocha",
+      swatch: "linear-gradient(135deg, #f0e4d4 55%, #8a624b 55%)",
+      topStyle: "sweater",
+      outerColor: "#eee2d1",
+      outerShadow: "#cfc0ab",
+      outerHighlight: "#faf3e8",
+      innerColor: "#ffffff",
+      buttonColor: "#d5c4ae",
+      bottomStyle: "pleated-skirt",
+      bottomColor: "#855e49",
+      bottomShadow: "#614231",
+      sockColor: "#2d282c",
+      shoeStyle: "boot",
+      shoeColor: "#422d24",
+      shoeAccent: "#6b4c3e",
+      soleColor: "#211611",
+      ribbonColor: "#9c7058",
+      beretColor: "#855e49",
+      scarfColor: "#d49a89",
+      bagColor: "#573d31",
+      bagStrap: "#3a2820"
+    },
+    {
+      id: "sailor-campus",
+      name: "Sơ Mi Nơ Học Đường",
+      swatch: "linear-gradient(135deg, #f6f8fc 55%, #3f5885 55%)",
+      topStyle: "blouse",
+      outerColor: "#f5f7fb",
+      outerShadow: "#d5dce8",
+      outerHighlight: "#ffffff",
+      innerColor: "#ffffff",
+      collarBowColor: "#425e8f",
+      buttonColor: "#dbe2ef",
+      bottomStyle: "pleated-skirt",
+      bottomColor: "#3c537d",
+      bottomShadow: "#283959",
+      sockColor: "#ffffff",
+      shoeStyle: "maryjane",
+      shoeColor: "#2d2224",
+      shoeAccent: "#c8a96e",
+      soleColor: "#1b1415",
+      ribbonColor: "#4d6ca3",
+      beretColor: "#3c537d",
+      scarfColor: "#dce6f5",
+      bagColor: "#332628",
+      bagStrap: "#241a1c"
+    },
+    {
+      id: "denim-chic",
+      name: "Áo Croptop & Jean Xanh",
+      swatch: "linear-gradient(135deg, #f5e6c8 55%, #6787b0 55%)",
+      topStyle: "cardigan",
+      outerColor: "#f2e1be",
+      outerShadow: "#d1bc94",
+      outerHighlight: "#fcf2db",
+      innerColor: "#ffffff",
+      buttonColor: "#d9b97c",
+      bottomStyle: "wide-pants",
+      bottomColor: "#6685ad",
+      bottomShadow: "#4a658a",
+      shoeStyle: "platform",
+      shoeColor: "#faf9f6",
+      shoeAccent: "#6685ad",
+      soleColor: "#dfe1e6",
+      ribbonColor: "#f2e1be",
+      beretColor: "#e8d2a7",
+      scarfColor: "#faf4e8",
+      bagColor: "#e8d7bc",
+      bagStrap: "#b89f79"
     }
   ],
 
   boyHairStyles: [
     { id: "comma", name: "Mái Comma Hàn" },
     { id: "sidepart", name: "Rẽ ngôi lãng tử" },
-    { id: "wolf", name: "Layer Mullet nhẹ" }
+    { id: "wolf", name: "Layer Mullet nhẹ" },
+    { id: "fluffy-curls", name: "Xoăn nhẹ Hàn Quốc" },
+    { id: "slick-back", name: "Vuốt gọn tổng tài" },
+    { id: "two-block", name: "Two-block mái ngố" }
   ],
 
   girlHairStyles: [
     { id: "high-bun", name: "Búi cao buộc nơ" },
     { id: "long-wave", name: "Xoăn sóng dài" },
-    { id: "half-up", name: "Buộc nửa dịu dàng" }
+    { id: "half-up", name: "Buộc nửa dịu dàng" },
+    { id: "high-ponytail", name: "Đuôi ngựa cao" },
+    { id: "short-bob", name: "Tóc Bob mái bay" },
+    { id: "low-braid", name: "Tết bím dịu dàng" }
   ],
 
   hairColors: [
@@ -155,7 +312,37 @@ window.CoupleWalk.PRESETS = {
     { id: "espresso", name: "Nâu sô-cô-la", base: "#473026", shadow: "#2b1b15", highlight: "#7a5543" },
     { id: "chestnut", name: "Nâu hạt dẻ", base: "#6f4936", shadow: "#492d20", highlight: "#a6765b" },
     { id: "milktea", name: "Nâu trà sữa", base: "#9b7b62", shadow: "#6d523f", highlight: "#cfb196" },
-    { id: "ash", name: "Khói bạc ánh xanh", base: "#5e6879", shadow: "#3a414f", highlight: "#95a3b8" }
+    { id: "ash", name: "Khói bạc ánh xanh", base: "#5e6879", shadow: "#3a414f", highlight: "#95a3b8" },
+    { id: "honey-blonde", name: "Vàng mật ong", base: "#c8a36a", shadow: "#967342", highlight: "#ebd09c" },
+    { id: "rose-brown", name: "Nâu ánh hồng", base: "#7e4d5a", shadow: "#542f3a", highlight: "#b87a8b" },
+    { id: "midnight-blue", name: "Xanh đen ánh khói", base: "#24304a", shadow: "#151d30", highlight: "#4c628c" }
+  ],
+
+  coupleCombos: [
+    {
+      boy: { outfitId: "seoul-night", hairStyleId: "comma", hairColorId: "obsidian", cap: true, beanie: false, bag: true, glasses: false, scarf: false, headphones: false },
+      girl: { outfitId: "pastel-cardigan", hairStyleId: "high-bun", hairColorId: "espresso", ribbon: true, beret: false, bag: false, glasses: false, scarf: false, earrings: true }
+    },
+    {
+      boy: { outfitId: "trench-gentleman", hairStyleId: "sidepart", hairColorId: "espresso", cap: false, beanie: false, bag: false, glasses: true, scarf: true, headphones: false },
+      girl: { outfitId: "oversized-sweater", hairStyleId: "long-wave", hairColorId: "chestnut", ribbon: false, beret: true, bag: true, glasses: false, scarf: true, earrings: true }
+    },
+    {
+      boy: { outfitId: "white-shirt", hairStyleId: "slick-back", hairColorId: "obsidian", cap: false, beanie: false, bag: false, glasses: false, scarf: false, headphones: false },
+      girl: { outfitId: "sailor-campus", hairStyleId: "high-ponytail", hairColorId: "obsidian", ribbon: true, beret: false, bag: true, glasses: false, scarf: false, earrings: false }
+    },
+    {
+      boy: { outfitId: "hoodie-street", hairStyleId: "fluffy-curls", hairColorId: "ash", cap: false, beanie: true, bag: true, glasses: false, scarf: false, headphones: true },
+      girl: { outfitId: "denim-chic", hairStyleId: "short-bob", hairColorId: "milktea", ribbon: false, beret: false, bag: true, glasses: true, scarf: false, earrings: true }
+    },
+    {
+      boy: { outfitId: "blazer-date", hairStyleId: "comma", hairColorId: "midnight-blue", cap: false, beanie: false, bag: false, glasses: false, scarf: true, headphones: false },
+      girl: { outfitId: "chiffon-dress", hairStyleId: "low-braid", hairColorId: "rose-brown", ribbon: true, beret: false, bag: true, glasses: false, scarf: false, earrings: true }
+    },
+    {
+      boy: { outfitId: "varsity-clean", hairStyleId: "two-block", hairColorId: "chestnut", cap: true, beanie: false, bag: true, glasses: false, scarf: false, headphones: true },
+      girl: { outfitId: "tweed-pleated", hairStyleId: "half-up", hairColorId: "espresso", ribbon: true, beret: true, bag: true, glasses: false, scarf: false, earrings: true }
+    }
   ],
 
   sceneMoods: [
