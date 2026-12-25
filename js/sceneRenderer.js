@@ -45,8 +45,8 @@ window.CoupleWalk.SceneRenderer = (function () {
     const groundY = Math.round(height * 0.835);
     const topRulerY = Math.round(height * 0.165);
     const pxPerCm = (groundY - topRulerY) / 200;
-    const rulerX = Math.max(76, Math.round(width * 0.13));
-    const centerX = Math.round(width * 0.545);
+    const rulerX = 24;
+    const centerX = Math.round(width * 0.5);
     const coupleSpacing = Math.max(46, Math.min(76, width * 0.095));
 
     return {
@@ -146,20 +146,20 @@ window.CoupleWalk.SceneRenderer = (function () {
       drawLampStructure(ctx, lamps[i], lampTopY, groundY, mood);
     }
 
-    // 5. Sidewalk & Asphalt Road
-    const curbH = Math.max(8, Math.round(height * 0.025));
-    const sidewalkTopY = groundY - Math.round(curbH * 0.5);
+    // 5. Sidewalk & Asphalt Road (couple stands squarely on sidewalk plane with zero floating gap)
+    const curbH = Math.max(9, Math.round(height * 0.026));
+    const sidewalkTopY = groundY - Math.round(curbH * 0.72);
 
     // Sidewalk band
     ctx.fillStyle = mood.sidewalkTop;
-    ctx.fillRect(0, sidewalkTopY, width, curbH + 10);
+    ctx.fillRect(0, sidewalkTopY, width, curbH + 12);
 
-    // Sidewalk curb line
+    // Sidewalk curb edge
     ctx.fillStyle = mood.sidewalkEdge;
-    ctx.fillRect(0, sidewalkTopY + curbH + 4, width, 4);
+    ctx.fillRect(0, sidewalkTopY + curbH + 6, width, 4);
 
     // Road gradient
-    const roadY = sidewalkTopY + curbH + 8;
+    const roadY = sidewalkTopY + curbH + 10;
     const roadGrad = ctx.createLinearGradient(0, roadY, 0, height);
     roadGrad.addColorStop(0, mood.roadTop);
     roadGrad.addColorStop(1, mood.roadBottom);
@@ -349,77 +349,13 @@ window.CoupleWalk.SceneRenderer = (function () {
     ctx.restore();
   }
 
-  // Draw the precision cm vertical ruler, dotted guides, and floating character height pills
+  // Draw clean floating character Name + Height pills above each character (no cm ruler axis!)
   function drawRulerAndGuides(ctx, layout, coupleMeta) {
-    const { rulerX, groundY, topRulerY, cmToY, width } = layout;
+    const { width } = layout;
 
     ctx.save();
 
-    // Vertical main axis line
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.2)";
-    ctx.lineWidth = 1.25;
-    ctx.beginPath();
-    ctx.moveTo(rulerX, topRulerY - 8);
-    ctx.lineTo(rulerX, groundY);
-    ctx.stroke();
-
-    // Subtle ground baseline across stage
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
-    ctx.beginPath();
-    ctx.moveTo(rulerX, groundY);
-    ctx.lineTo(width - 18, groundY);
-    ctx.stroke();
-
-    // Minor ticks every 20 cm, major labeled ticks every 40 cm (0, 40, 80, 120, 160, 200)
-    ctx.font = '500 12px "Be Vietnam Pro", sans-serif';
-    ctx.textAlign = "right";
-    ctx.textBaseline = "middle";
-
-    for (let cm = 0; cm <= 200; cm += 20) {
-      const y = cmToY(cm);
-      const isMajor = cm % 40 === 0;
-      ctx.strokeStyle = isMajor ? "rgba(255, 255, 255, 0.38)" : "rgba(255, 255, 255, 0.16)";
-      ctx.lineWidth = isMajor ? 1.25 : 1;
-      ctx.beginPath();
-      ctx.moveTo(rulerX - (isMajor ? 6 : 3.5), y);
-      ctx.lineTo(rulerX, y);
-      ctx.stroke();
-
-      if (isMajor) {
-        ctx.fillStyle = "rgba(232, 237, 246, 0.78)";
-        ctx.fillText(`${cm} cm`, rulerX - 10, y);
-      }
-    }
-
-    // Draw dotted guide lines & glowing ruler nodes for each character
     const items = [coupleMeta.boy, coupleMeta.girl];
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-      const y = item.headTopY;
-
-      // Dotted horizontal guide from ruler axis to character crown X
-      ctx.save();
-      ctx.strokeStyle = item.guideColor;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([2.5, 4.5]);
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(rulerX + 5, y);
-      ctx.lineTo(item.headX, y);
-      ctx.stroke();
-      ctx.restore();
-
-      // Glowing dot on ruler axis
-      ctx.fillStyle = item.dotGlow;
-      ctx.beginPath();
-      ctx.arc(rulerX, y, 6.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = item.dotColor;
-      ctx.beginPath();
-      ctx.arc(rulerX, y, 3.6, 0, Math.PI * 2);
-      ctx.fill();
-    }
 
     // Floating Name + Height pills above each character, nudged slightly outward so they never cover faces/caps
     const pills = items.map((item, idx) => {
@@ -430,7 +366,7 @@ window.CoupleWalk.SceneRenderer = (function () {
       const ph = 26;
       const other = items[1 - idx];
       const nudge = item.headX < other.headX ? -18 : 22;
-      const px = Math.max(rulerX + 12, Math.min(width - pw - 12, item.headX - pw / 2 + nudge));
+      const px = Math.max(14, Math.min(width - pw - 14, item.headX - pw / 2 + nudge));
       const py = Math.max(12, item.headTopY - ph - 14);
       return { item, label, px, py, pw, ph };
     });

@@ -22,30 +22,73 @@ window.CoupleWalk.CharacterRenderer = (function () {
     return { jx, jy, ex, ey };
   }
 
-  // Smooth natural walking leg kinematics for side-profile facing right (+X)
-  function computeLegPose(hipX, hipY, thighLen, shinLen, phase, strideScale) {
-    // Hip angle swings forward (+) and backward (-) with a relaxed romantic stroll cadence
-    const swing = Math.sin(phase);
-    const lift = Math.max(0, Math.cos(phase));
-    const hipAngle = swing * 0.31 * strideScale + 0.03;
+  // C2-smooth Hermite foot trajectory + 2-bone leg IK (zero jerk at lift-off or heel-strike!)
+  function computeLegPose(hipX, hipY, groundY, soleH, thighLen, shinLen, phase, strideScale, H) {
+    const u = ((phase / (Math.PI * 2)) % 1 + 1) % 1;
+    const strideLen = H * 0.25 * strideScale;
+    const stepLift = H * 0.044 * strideScale;
+    const stanceEnd = 0.55;
 
-    // Natural knee flexion: bends smoothly during swing phase, soft extension on front step
-    const kneeFlex =
-      Math.max(0, -Math.sin(phase - 0.55)) * 0.50 * strideScale +
-      lift * 0.22 * strideScale +
-      0.05;
+    let footOffsetX = 0;
+    let liftY = 0;
+    let footPitch = 0;
 
-    const kneeX = hipX + Math.sin(hipAngle) * thighLen;
-    const kneeY = hipY + Math.cos(hipAngle) * thighLen;
+    if (u < stanceEnd) {
+      // Stance phase: foot glides steadily backward on sidewalk at exact constant speed
+      const s = u / stanceEnd;
+      footOffsetX = (0.5 - s) * strideLen;
 
-    const shinAngle = hipAngle - kneeFlex;
-    const ankleX = kneeX + Math.sin(shinAngle) * shinLen;
-    const ankleY = kneeY + Math.cos(shinAngle) * shinLen;
+      if (s < 0.14) {
+        const k = Math.cos((s / 0.14) * (Math.PI * 0.5));
+        footPitch = -0.09 * k * k * strideScale;
+        liftY = 0;
+      } else if (s > 0.82) {
+        const k = Math.sin(((s - 0.82) / 0.18) * (Math.PI * 0.5));
+        footPitch = 0.18 * k * k * strideScale;
+        liftY = H * 0.005 * k * k * strideScale;
+      } else {
+        footPitch = 0;
+        liftY = 0;
+      }
+    } else {
+      // Swing phase: Cubic Hermite spline matching stance backward tangent at both ends (zero velocity snap!)
+      const t = (u - stanceEnd) / (1 - stanceEnd);
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const p0 = -0.5 * strideLen;
+      const p1 = 0.5 * strideLen;
+      // Tangent m in swing-parameter t matching stance velocity (-strideLen / stanceEnd) * (1 - stanceEnd)
+      const m = -strideLen * ((1 - stanceEnd) / stanceEnd) * 0.45;
+      const h00 = 2 * t3 - 3 * t2 + 1;
+      const h10 = t3 - 2 * t2 + t;
+      const h01 = -2 * t3 + 3 * t2;
+      const h11 = t3 - t2;
+      footOffsetX = h00 * p0 + h10 * m + h01 * p1 + h11 * m;
 
-    // Foot pitch: toes lift slightly on heel strike, push off smoothly on back step
-    const footPitch = -shinAngle * 0.42 + Math.cos(phase) * 0.08;
+      // Smooth bell lift curve (zero slope at lift-off and landing!)
+      const liftCurve = Math.pow(Math.sin(t * Math.PI), 1.65);
+      liftY = H * 0.005 * (1 - t) * strideScale + liftCurve * stepLift;
 
-    return { hipX, hipY, kneeX, kneeY, ankleX, ankleY, hipAngle, shinAngle, footPitch };
+      // Smooth cosine blend for foot pitch across swing
+      const pitchBlend = 0.5 - 0.5 * Math.cos(t * Math.PI);
+      footPitch = (0.18 * (1 - pitchBlend) - 0.09 * pitchBlend) * strideScale;
+    }
+
+    const targetAnkleX = hipX + footOffsetX;
+    const targetAnkleY = groundY - soleH - liftY;
+
+    // Solve 2-bone IK with bendSign = -1 so the knee ALWAYS bends forward (+X) naturally
+    const ik = solveTwoBoneIK(hipX, hipY, targetAnkleX, targetAnkleY, thighLen, shinLen, -1);
+
+    return {
+      hipX,
+      hipY,
+      kneeX: ik.jx,
+      kneeY: ik.jy,
+      ankleX: ik.ex,
+      ankleY: ik.ey,
+      footPitch
+    };
   }
 
   // Organic staggered blink (returns 0 = open, 1 = closed)
@@ -65,47 +108,39 @@ window.CoupleWalk.CharacterRenderer = (function () {
       gender,
       phase,
       isWalking,
+      walkBlend,
       timeSec
     } = opts;
 
     const isBoy = gender === "boy";
     const H = heightPx;
 
-    // Stride amplitude scales smoothly down when paused
-    const strideScale = isWalking ? 1.0 : 0.10;
-    const walkBob = isWalking ? Math.abs(Math.sin(phase)) * (H * 0.008) : Math.sin(timeSec * 1.6) * (H * 0.0018);
+    // Continuous smooth walk blend (0 = calm standing breathing, 1 = full graceful stroll)
+    const blend = typeof walkBlend === "number" ? walkBlend : (isWalking ? 1.0 : 0.0);
+    const strideScale = blend;
+    const breathe = Math.sin(timeSec * 2.1) * (H * 0.0022) * (1 - blend * 0.6);
+    const walkBob = ((-Math.cos(phase * 2) * 0.5 + 0.5) * (H * 0.011)) * blend + breathe;
 
-    // Exact anatomical landmarks calibrated so sole rests on groundY (0 cm) and crown hits groundY - H (exact cm!)
-    const soleH = H * 0.040;
-    const thighLen = H * (isBoy ? 0.242 : 0.240);
-    const shinLen = H * (isBoy ? 0.236 : 0.232);
+    // Exact anatomical landmarks calibrated so sole rests flush on groundY (0 cm) and crown hits groundY - H
+    const soleH = H * 0.038;
+    const thighLen = H * (isBoy ? 0.246 : 0.244);
+    const shinLen = H * (isBoy ? 0.240 : 0.238);
 
-    const baseHipY = groundY - soleH - (thighLen + shinLen) * 0.965 - walkBob;
+    // Tall graceful pelvis height (nearly straight supporting leg at mid-stance, zero crouch!)
     const hipX = x;
+    const hipY = groundY - soleH - (thighLen + shinLen) * 0.982 - walkBob;
 
-    const legFront = computeLegPose(hipX, baseHipY, thighLen, shinLen, phase, strideScale);
-    const legBack = computeLegPose(hipX, baseHipY, thighLen, shinLen, phase + Math.PI, strideScale);
+    const legFront = computeLegPose(hipX, hipY, groundY, soleH, thighLen, shinLen, phase, strideScale, H);
+    const legBack = computeLegPose(hipX, hipY, groundY, soleH, thighLen, shinLen, phase + Math.PI, strideScale, H);
 
-    // Ground clamp: supporting foot sits cleanly on sidewalk
-    const lowestAnkleY = Math.max(legFront.ankleY, legBack.ankleY);
-    const targetAnkleY = groundY - soleH;
-    const dyGround = targetAnkleY - lowestAnkleY;
+    // Smooth subtle rhythmic lean + lagged micro head-bob for lifelike 60fps fluidity
+    const lean = 0.010 + (0.022 + Math.sin(phase * 2 - 0.35) * 0.008) * blend;
+    const headLagBob = Math.sin(phase * 2 - 0.55) * (H * 0.0028) * blend;
+    const headH = H * (isBoy ? 0.132 : 0.140);
+    const headW = headH * (isBoy ? 0.88 : 0.89);
+    const neckLen = H * (isBoy ? 0.036 : 0.038);
 
-    const hipY = baseHipY + dyGround;
-    legFront.hipY += dyGround;
-    legFront.kneeY += dyGround;
-    legFront.ankleY += dyGround;
-    legBack.hipY += dyGround;
-    legBack.kneeY += dyGround;
-    legBack.ankleY += dyGround;
-
-    // Anchor head crown directly to exact calibrated height (groundY - H - walkBob)
-    const lean = isWalking ? 0.036 : 0.012;
-    const headH = H * (isBoy ? 0.132 : 0.136);
-    const headW = headH * (isBoy ? 0.88 : 0.86);
-    const neckLen = H * (isBoy ? 0.036 : 0.037);
-
-    const headTopY = groundY - H - walkBob;
+    const headTopY = groundY - H - walkBob + headLagBob;
     const headCenterY = headTopY + headH * 0.56;
     const headBaseY = headCenterY + headH * 0.44;
     const shoulderY = headBaseY + neckLen;
@@ -244,7 +279,7 @@ window.CoupleWalk.CharacterRenderer = (function () {
     return { claspX, claspY };
   }
 
-  // Helper: draw tapered smooth limb capsule between two points
+  // Helper: draw smooth solid tapered limb capsule (zero self-intersection holes at joints!)
   function drawTaperedSegment(ctx, x1, y1, x2, y2, r1, r2, fillStyle) {
     const dx = x2 - x1;
     const dy = y2 - y1;
@@ -256,10 +291,14 @@ window.CoupleWalk.CharacterRenderer = (function () {
     ctx.beginPath();
     ctx.moveTo(x1 + nx * r1, y1 + ny * r1);
     ctx.lineTo(x2 + nx * r2, y2 + ny * r2);
-    ctx.arc(x2, y2, r2, Math.atan2(ny, nx), Math.atan2(-ny, -nx), false);
+    ctx.lineTo(x2 - nx * r2, y2 - ny * r2);
     ctx.lineTo(x1 - nx * r1, y1 - ny * r1);
-    ctx.arc(x1, y1, r1, Math.atan2(-ny, -nx), Math.atan2(ny, nx), false);
     ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(x1, y1, r1, 0, Math.PI * 2);
+    ctx.arc(x2, y2, r2, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -448,21 +487,33 @@ window.CoupleWalk.CharacterRenderer = (function () {
       const nx2 = -dy2 / len2;
       const ny2 = dx2 / len2;
 
-      const nkx = (nx1 + nx2) * 0.5;
-      const nky = (ny1 + ny2) * 0.5;
+      const nkxRaw = nx1 + nx2;
+      const nkyRaw = ny1 + ny2;
+      const nkLen = Math.hypot(nkxRaw, nkyRaw) || 1;
+      const nkx = nkxRaw / nkLen;
+      const nky = nkyRaw / nkLen;
 
-      // Hem reaches slightly closer to ground for wide-leg trousers
-      const hemExt = isWide ? soleH * 0.42 : 0;
+      // Hem drapes neatly to top of shoe midsole without ever poking below the sole
+      const hemExt = isWide ? soleH * 0.18 : -soleH * 0.04;
       const hemX = leg.ankleX + (dx2 / len2) * hemExt;
       const hemY = leg.ankleY + (dy2 / len2) * hemExt;
 
+      // Two-segment articulated trouser polygon following true thigh -> knee -> cuff silhouette
       ctx.fillStyle = fillCol;
       ctx.beginPath();
       ctx.moveTo(leg.hipX + nx1 * hipR, leg.hipY + ny1 * hipR);
-      ctx.quadraticCurveTo(leg.kneeX + nkx * kneeR, leg.kneeY + nky * kneeR, hemX + nx2 * cuffR, hemY + ny2 * cuffR);
+      ctx.lineTo(leg.kneeX + nkx * kneeR, leg.kneeY + nky * kneeR);
+      ctx.lineTo(hemX + nx2 * cuffR, hemY + ny2 * cuffR);
       ctx.lineTo(hemX - nx2 * cuffR, hemY - ny2 * cuffR);
-      ctx.quadraticCurveTo(leg.kneeX - nkx * kneeR, leg.kneeY - nky * kneeR, leg.hipX - nx1 * hipR, leg.hipY - ny1 * hipR);
+      ctx.lineTo(leg.kneeX - nkx * kneeR, leg.kneeY - nky * kneeR);
+      ctx.lineTo(leg.hipX - nx1 * hipR, leg.hipY - ny1 * hipR);
       ctx.closePath();
+      ctx.fill();
+
+      // Smooth rounded hip & knee caps for seamless silhouette
+      ctx.beginPath();
+      ctx.arc(leg.hipX, leg.hipY, hipR * 0.98, 0, Math.PI * 2);
+      ctx.arc(leg.kneeX, leg.kneeY, kneeR * 0.94, 0, Math.PI * 2);
       ctx.fill();
 
       // Subtle center-crease / fabric highlight on front leg
@@ -470,8 +521,9 @@ window.CoupleWalk.CharacterRenderer = (function () {
         ctx.strokeStyle = isWide ? "rgba(180, 170, 175, 0.32)" : "rgba(255, 255, 255, 0.08)";
         ctx.lineWidth = Math.max(1, H * 0.0045);
         ctx.beginPath();
-        ctx.moveTo(leg.hipX + nx1 * hipR * 0.35, leg.hipY + H * 0.03);
-        ctx.quadraticCurveTo(leg.kneeX + nkx * kneeR * 0.25, leg.kneeY, hemX + nx2 * cuffR * 0.2, hemY - 2);
+        ctx.moveTo(leg.hipX + nx1 * hipR * 0.3, leg.hipY + H * 0.03);
+        ctx.lineTo(leg.kneeX + nkx * kneeR * 0.25, leg.kneeY);
+        ctx.lineTo(hemX + nx2 * cuffR * 0.2, hemY - 2);
         ctx.stroke();
       }
     };
@@ -608,40 +660,49 @@ window.CoupleWalk.CharacterRenderer = (function () {
     }
   }
 
-  // Tailored Torso (jackets, trench coat, varsity, cardigan, tweed, dress)
+  // Tailored Torso (jackets, trench coat, varsity, feminine fitted cardigan, tweed, dress)
   function drawTorso(ctx, skel, outfit, accessories, rimBoost) {
     const { H, isBoy, shoulderX, shoulderY, waistX, waistY, hipX, hipY, phase } = skel;
 
-    const chestFront = H * (isBoy ? 0.078 : 0.058);
-    const chestBack = H * (isBoy ? 0.072 : 0.052);
-    const waistFront = H * (isBoy ? 0.064 : 0.045);
-    const waistBack = H * (isBoy ? 0.060 : 0.045);
+    const chestFront = H * (isBoy ? 0.078 : 0.062);
+    const chestBack = H * (isBoy ? 0.072 : 0.044);
+    const waistFront = H * (isBoy ? 0.064 : 0.038);
+    const waistBack = H * (isBoy ? 0.060 : 0.036);
+    const bustY = shoulderY + (waistY - shoulderY) * 0.44;
     const hemY = isBoy
       ? outfit.topStyle === "trench" ? hipY + H * 0.145 : hipY + H * 0.005
-      : outfit.topStyle === "cardigan" || outfit.topStyle === "tweed" ? waistY + H * 0.028 : waistY + H * 0.012;
+      : outfit.topStyle === "cardigan" || outfit.topStyle === "tweed" ? waistY + H * 0.025 : waistY + H * 0.012;
 
-    // 1. Inner shirt / turtleneck / camisole base (peeks cleanly beneath cropped jackets)
+    // 1. Inner shirt / turtleneck / camisole base
     ctx.fillStyle = outfit.innerColor;
     ctx.beginPath();
-    ctx.moveTo(shoulderX - chestBack * 0.72, shoulderY - H * 0.012);
-    ctx.lineTo(shoulderX + chestFront * 0.88, shoulderY - H * 0.004);
-    ctx.quadraticCurveTo(waistX + waistFront * 1.06, waistY, hipX + waistFront * 0.98, hipY + H * (isBoy ? 0.024 : 0.01));
-    ctx.lineTo(hipX - waistBack * 0.94, hipY + H * (isBoy ? 0.024 : 0.01));
-    ctx.quadraticCurveTo(waistX - waistBack * 0.95, waistY, shoulderX - chestBack * 0.72, shoulderY - H * 0.012);
+    ctx.moveTo(shoulderX - chestBack * 0.72, shoulderY - H * 0.010);
+    if (isBoy) {
+      ctx.lineTo(shoulderX + chestFront * 0.88, shoulderY - H * 0.004);
+      ctx.quadraticCurveTo(waistX + waistFront * 1.06, waistY, hipX + waistFront * 0.98, hipY + H * 0.024);
+      ctx.lineTo(hipX - waistBack * 0.94, hipY + H * 0.024);
+      ctx.quadraticCurveTo(waistX - waistBack * 0.95, waistY, shoulderX - chestBack * 0.72, shoulderY - H * 0.010);
+    } else {
+      // Soft slender feminine contour (gentle bust -> nipped waist -> delicate hip)
+      ctx.quadraticCurveTo(shoulderX + chestFront * 1.05, bustY, waistX + waistFront * 1.02, waistY);
+      ctx.quadraticCurveTo(hipX + waistFront * 1.18, hipY - H * 0.01, hipX + waistFront * 1.12, hipY + H * 0.012);
+      ctx.lineTo(hipX - waistBack * 1.18, hipY + H * 0.012);
+      ctx.quadraticCurveTo(waistX - waistBack * 0.92, waistY, shoulderX - chestBack * 0.72, shoulderY - H * 0.010);
+    }
     ctx.closePath();
     ctx.fill();
 
-    // Turtleneck / crisp collar hugging the lower neck neatly
+    // Turtleneck / dainty neckline collar
     if (isBoy) {
       ctx.fillStyle = outfit.collarColor;
       ctx.beginPath();
       ctx.roundRect(shoulderX - H * 0.020, shoulderY - H * 0.032, H * 0.044, H * 0.026, H * 0.008);
       ctx.fill();
     } else {
-      // Dainty collar / knit trim at girl's neckline
+      // Soft delicate scoop/ribbon neckline detail
       ctx.fillStyle = outfit.innerColor;
       ctx.beginPath();
-      ctx.roundRect(shoulderX - H * 0.020, shoulderY - H * 0.022, H * 0.046, H * 0.020, H * 0.007);
+      ctx.ellipse(shoulderX + H * 0.004, shoulderY - H * 0.006, H * 0.024, H * 0.010, 0.06, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -651,17 +712,24 @@ window.CoupleWalk.CharacterRenderer = (function () {
     ctx.fillStyle = outfit.outerColor;
     ctx.beginPath();
     ctx.moveTo(shoulderX - chestBack, shoulderY - H * 0.012);
-    // Collar slope across shoulder
-    ctx.quadraticCurveTo(shoulderX, shoulderY - H * 0.026, shoulderX + chestFront * 0.78, shoulderY + H * 0.008);
-    // Front edge (slightly open V for cardigan/trench/bomber so inner top shows!)
-    const frontCut = isBoy
-      ? outfit.topStyle === "trench" ? 0.62 : 0.78
-      : outfit.topStyle === "cardigan" ? 0.72 : 0.88;
-    ctx.quadraticCurveTo(waistX + waistFront * 1.04, waistY, waistX + waistFront * frontCut, hemY);
-    // Hemline sweeping to back
-    ctx.lineTo(waistX - waistBack * 1.12 + coatSway, hemY + (outfit.topStyle === "trench" ? H * 0.01 : 0));
-    // Back contour up to shoulder
-    ctx.quadraticCurveTo(waistX - waistBack * 1.12, waistY, shoulderX - chestBack, shoulderY - H * 0.012);
+    ctx.quadraticCurveTo(shoulderX, shoulderY - H * 0.024, shoulderX + chestFront * 0.74, shoulderY + H * 0.008);
+
+    if (isBoy) {
+      const frontCut = outfit.topStyle === "trench" ? 0.62 : 0.78;
+      ctx.quadraticCurveTo(waistX + waistFront * 1.04, waistY, waistX + waistFront * frontCut, hemY);
+      ctx.lineTo(waistX - waistBack * 1.12 + coatSway, hemY + (outfit.topStyle === "trench" ? H * 0.01 : 0));
+      ctx.quadraticCurveTo(waistX - waistBack * 1.12, waistY, shoulderX - chestBack, shoulderY - H * 0.012);
+    } else {
+      // Fitted feminine cardigan / tweed / dress bodice with graceful waist tuck
+      const frontCut = outfit.topStyle === "cardigan" ? 0.80 : 0.94;
+      ctx.bezierCurveTo(
+        shoulderX + chestFront * 1.08, bustY,
+        waistX + waistFront * 1.08, waistY - H * 0.01,
+        waistX + waistFront * frontCut, hemY
+      );
+      ctx.lineTo(waistX - waistBack * 1.18, hemY);
+      ctx.quadraticCurveTo(waistX - waistBack * 1.0, waistY, shoulderX - chestBack, shoulderY - H * 0.012);
+    }
     ctx.closePath();
     ctx.fill();
 
@@ -843,18 +911,23 @@ window.CoupleWalk.CharacterRenderer = (function () {
       // Clean straight handsome anime nose bridge (refined tip)
       ctx.lineTo(cx + rX * 1.11, cy + rY * 0.15);
       ctx.quadraticCurveTo(cx + rX * 1.12, cy + rY * 0.22, cx + rX * 0.94, cy + rY * 0.25);
+      // Upper lip & subtle smile
+      ctx.lineTo(cx + rX * 0.97, cy + rY * 0.34);
+      ctx.quadraticCurveTo(cx + rX * 0.90, cy + rY * 0.41, cx + rX * 0.94, cy + rY * 0.47);
+      // Clean masculine chin & sharp jawline
+      ctx.quadraticCurveTo(cx + rX * 0.93, cy + rY * 0.70, cx + rX * 0.72, cy + rY * 0.76);
+      ctx.quadraticCurveTo(cx + rX * 0.22, cy + rY * 0.78, cx - rX * 0.14, cy + rY * 0.46);
     } else {
-      // Soft delicate petite nose
-      ctx.quadraticCurveTo(cx + rX * 0.98, cy + rY * 0.04, cx + rX * 1.07, cy + rY * 0.16);
-      ctx.quadraticCurveTo(cx + rX * 1.07, cy + rY * 0.23, cx + rX * 0.92, cy + rY * 0.25);
+      // Sweet petite anime heroine nose, delicate rosy lips & dainty rounded chin
+      ctx.quadraticCurveTo(cx + rX * 0.95, cy + rY * 0.06, cx + rX * 1.05, cy + rY * 0.17);
+      ctx.quadraticCurveTo(cx + rX * 1.04, cy + rY * 0.23, cx + rX * 0.92, cy + rY * 0.26);
+      // Soft delicate lips with cute smile contour
+      ctx.quadraticCurveTo(cx + rX * 0.96, cy + rY * 0.33, cx + rX * 0.90, cy + rY * 0.39);
+      ctx.quadraticCurveTo(cx + rX * 0.94, cy + rY * 0.45, cx + rX * 0.89, cy + rY * 0.50);
+      // Petite soft chin & graceful feminine jawline
+      ctx.quadraticCurveTo(cx + rX * 0.85, cy + rY * 0.68, cx + rX * 0.62, cy + rY * 0.72);
+      ctx.quadraticCurveTo(cx + rX * 0.16, cy + rY * 0.72, cx - rX * 0.14, cy + rY * 0.42);
     }
-    // Upper lip & subtle smile
-    ctx.lineTo(cx + rX * 0.97, cy + rY * 0.34);
-    ctx.quadraticCurveTo(cx + rX * 0.90, cy + rY * 0.41, cx + rX * 0.94, cy + rY * 0.47);
-    // Chin & clean jawline
-    ctx.quadraticCurveTo(cx + rX * 0.93, cy + rY * 0.70, cx + rX * 0.72, cy + rY * 0.76);
-    // Jaw sweeping cleanly back toward ear
-    ctx.quadraticCurveTo(cx + rX * 0.22, cy + rY * 0.78, cx - rX * 0.14, cy + rY * 0.46);
     // Back of head curving smoothly up to crown
     ctx.bezierCurveTo(
       cx - rX * 0.95, cy + rY * 0.36,
@@ -867,23 +940,29 @@ window.CoupleWalk.CharacterRenderer = (function () {
     // Subtle facial shading & warm cheek blush
     if (!isBoy) {
       const blushGrad = ctx.createRadialGradient(
-        cx + rX * 0.56, cy + rY * 0.24, 0,
-        cx + rX * 0.56, cy + rY * 0.24, rX * 0.34
+        cx + rX * 0.54, cy + rY * 0.25, 0,
+        cx + rX * 0.54, cy + rY * 0.25, rX * 0.38
       );
-      blushGrad.addColorStop(0, "rgba(246, 134, 158, 0.36)");
-      blushGrad.addColorStop(1, "rgba(246, 134, 158, 0)");
+      blushGrad.addColorStop(0, "rgba(248, 132, 160, 0.44)");
+      blushGrad.addColorStop(0.6, "rgba(248, 132, 160, 0.16)");
+      blushGrad.addColorStop(1, "rgba(248, 132, 160, 0)");
       ctx.fillStyle = blushGrad;
       ctx.beginPath();
-      ctx.arc(cx + rX * 0.56, cy + rY * 0.24, rX * 0.34, 0, Math.PI * 2);
+      ctx.arc(cx + rX * 0.54, cy + rY * 0.25, rX * 0.38, 0, Math.PI * 2);
       ctx.fill();
 
-      // Delicate rosy lip tint
-      ctx.strokeStyle = "rgba(222, 114, 132, 0.72)";
+      // Soft rosy lip tint & sweet smile
+      ctx.fillStyle = "rgba(232, 118, 140, 0.42)";
+      ctx.beginPath();
+      ctx.ellipse(cx + rX * 0.87, cy + rY * 0.40, rX * 0.08, rY * 0.055, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "rgba(206, 98, 120, 0.78)";
       ctx.lineWidth = Math.max(1.1, H * 0.0045);
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(cx + rX * 0.80, cy + rY * 0.40);
-      ctx.quadraticCurveTo(cx + rX * 0.89, cy + rY * 0.42, cx + rX * 0.95, cy + rY * 0.39);
+      ctx.moveTo(cx + rX * 0.77, cy + rY * 0.39);
+      ctx.quadraticCurveTo(cx + rX * 0.86, cy + rY * 0.42, cx + rX * 0.92, cy + rY * 0.38);
       ctx.stroke();
     } else {
       // Clean subtle confident smile line
@@ -966,21 +1045,21 @@ window.CoupleWalk.CharacterRenderer = (function () {
   }
 
   function drawProfileEye(ctx, ex, ey, headH, isBoy, lashCol, blink) {
-    const eyeW = headH * (isBoy ? 0.13 : 0.155);
-    const eyeH = headH * (isBoy ? 0.105 : 0.145) * (1 - blink * 0.92);
+    const eyeW = headH * (isBoy ? 0.13 : 0.175);
+    const eyeH = headH * (isBoy ? 0.105 : 0.172) * (1 - blink * 0.92);
 
     ctx.save();
     // Eyebrow
     ctx.strokeStyle = lashCol;
-    ctx.lineWidth = Math.max(1.2, headH * (isBoy ? 0.046 : 0.032));
+    ctx.lineWidth = Math.max(1.15, headH * (isBoy ? 0.045 : 0.028));
     ctx.lineCap = "round";
     ctx.beginPath();
     if (isBoy) {
       ctx.moveTo(ex - eyeW * 0.72, ey - headH * 0.145);
       ctx.quadraticCurveTo(ex + eyeW * 0.1, ey - headH * 0.168, ex + eyeW * 0.85, ey - headH * 0.135);
     } else {
-      ctx.moveTo(ex - eyeW * 0.65, ey - headH * 0.16);
-      ctx.quadraticCurveTo(ex + eyeW * 0.12, ey - headH * 0.195, ex + eyeW * 0.78, ey - headH * 0.145);
+      ctx.moveTo(ex - eyeW * 0.62, ey - headH * 0.175);
+      ctx.quadraticCurveTo(ex + eyeW * 0.08, ey - headH * 0.215, ex + eyeW * 0.72, ey - headH * 0.16);
     }
     ctx.stroke();
 
@@ -990,53 +1069,74 @@ window.CoupleWalk.CharacterRenderer = (function () {
       ctx.lineWidth = Math.max(1.3, headH * 0.042);
       ctx.beginPath();
       ctx.moveTo(ex - eyeW * 0.55, ey + headH * 0.01);
-      ctx.quadraticCurveTo(ex + eyeW * 0.1, ey + headH * 0.045, ex + eyeW * 0.65, ey + headH * 0.01);
+      ctx.quadraticCurveTo(ex + eyeW * 0.1, ey + headH * 0.048, ex + eyeW * 0.65, ey + headH * 0.01);
       ctx.stroke();
       ctx.restore();
       return;
     }
 
+    // Soft double-eyelid crease for expressive pretty girl eyes
+    if (!isBoy) {
+      ctx.strokeStyle = "rgba(175, 118, 108, 0.55)";
+      ctx.lineWidth = Math.max(0.8, headH * 0.018);
+      ctx.beginPath();
+      ctx.moveTo(ex - eyeW * 0.42, ey - eyeH * 0.62);
+      ctx.quadraticCurveTo(ex + eyeW * 0.1, ey - eyeH * 0.86, ex + eyeW * 0.52, ey - eyeH * 0.58);
+      ctx.stroke();
+    }
+
     // Crisp sclera
     ctx.fillStyle = "#ffffff";
     ctx.beginPath();
-    ctx.ellipse(ex + eyeW * 0.05, ey, eyeW * 0.58, eyeH * 0.54, -0.05, 0, Math.PI * 2);
+    ctx.ellipse(ex + eyeW * 0.04, ey, eyeW * 0.58, eyeH * 0.54, -0.05, 0, Math.PI * 2);
     ctx.fill();
 
-    // Expressive dark iris positioned forward in profile gaze
-    ctx.fillStyle = isBoy ? "#232533" : "#2f2430";
+    // Expressive rich iris positioned forward in profile gaze
+    ctx.fillStyle = isBoy ? "#232533" : "#3b2434";
     ctx.beginPath();
-    ctx.ellipse(ex + eyeW * 0.22, ey + eyeH * 0.02, eyeW * 0.34, eyeH * 0.48, 0, 0, Math.PI * 2);
+    ctx.ellipse(ex + eyeW * 0.20, ey + eyeH * 0.02, eyeW * 0.36, eyeH * 0.50, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle warm iris glow in lower half (gives lively anime charm!)
-    ctx.fillStyle = isBoy ? "rgba(116, 138, 178, 0.45)" : "rgba(196, 132, 152, 0.48)";
+    // Luminous lower iris gradient highlight (gives sparkling anime heroine gaze!)
+    ctx.fillStyle = isBoy ? "rgba(116, 138, 178, 0.45)" : "rgba(224, 138, 168, 0.62)";
     ctx.beginPath();
-    ctx.ellipse(ex + eyeW * 0.24, ey + eyeH * 0.22, eyeW * 0.22, eyeH * 0.18, 0, 0, Math.PI * 2);
+    ctx.ellipse(ex + eyeW * 0.22, ey + eyeH * 0.22, eyeW * 0.24, eyeH * 0.21, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Specular catchlight dot
+    // Deep pupil center
+    ctx.fillStyle = "#16111c";
+    ctx.beginPath();
+    ctx.ellipse(ex + eyeW * 0.22, ey + eyeH * 0.02, eyeW * 0.16, eyeH * 0.22, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Twin specular catchlight sparkles!
     ctx.fillStyle = "#ffffff";
     ctx.beginPath();
-    ctx.arc(ex + eyeW * 0.16, ey - eyeH * 0.16, Math.max(1.0, headH * 0.026), 0, Math.PI * 2);
+    ctx.arc(ex + eyeW * 0.12, ey - eyeH * 0.18, Math.max(1.1, headH * (isBoy ? 0.025 : 0.032)), 0, Math.PI * 2);
     ctx.fill();
+    if (!isBoy) {
+      ctx.beginPath();
+      ctx.arc(ex + eyeW * 0.30, ey + eyeH * 0.14, Math.max(0.75, headH * 0.017), 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Crisp upper eyelash line
-    ctx.strokeStyle = "#17141f";
-    ctx.lineWidth = Math.max(1.4, headH * (isBoy ? 0.046 : 0.052));
+    ctx.strokeStyle = "#1a1420";
+    ctx.lineWidth = Math.max(1.4, headH * (isBoy ? 0.045 : 0.050));
     ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(ex - eyeW * 0.58, ey - eyeH * 0.15);
-    ctx.quadraticCurveTo(ex + eyeW * 0.12, ey - eyeH * 0.72, ex + eyeW * 0.66, ey - eyeH * 0.25);
+    ctx.moveTo(ex - eyeW * 0.58, ey - eyeH * 0.12);
+    ctx.quadraticCurveTo(ex + eyeW * 0.12, ey - eyeH * 0.72, ex + eyeW * 0.64, ey - eyeH * 0.22);
     ctx.stroke();
 
-    // Delicate curled lash flick for girl
+    // Delicate curled anime eyelashes for girl
     if (!isBoy) {
-      ctx.lineWidth = Math.max(1.0, headH * 0.032);
+      ctx.lineWidth = Math.max(1.0, headH * 0.028);
       ctx.beginPath();
-      ctx.moveTo(ex - eyeW * 0.5, ey - eyeH * 0.18);
-      ctx.lineTo(ex - eyeW * 0.74, ey - eyeH * 0.42);
-      ctx.moveTo(ex + eyeW * 0.58, ey - eyeH * 0.28);
-      ctx.lineTo(ex + eyeW * 0.80, ey - eyeH * 0.46);
+      ctx.moveTo(ex - eyeW * 0.52, ey - eyeH * 0.16);
+      ctx.quadraticCurveTo(ex - eyeW * 0.68, ey - eyeH * 0.32, ex - eyeW * 0.76, ey - eyeH * 0.44);
+      ctx.moveTo(ex + eyeW * 0.54, ey - eyeH * 0.26);
+      ctx.quadraticCurveTo(ex + eyeW * 0.72, ey - eyeH * 0.36, ex + eyeW * 0.80, ey - eyeH * 0.50);
       ctx.stroke();
     }
 
@@ -1321,40 +1421,53 @@ window.CoupleWalk.CharacterRenderer = (function () {
 
     ctx.fillStyle = hairColor.base;
     ctx.beginPath();
-    // Smooth silky hair cap from nape around crown to soft wispy bangs
-    ctx.moveTo(cx - rX * 0.22, cy + rY * 0.48);
-    ctx.quadraticCurveTo(cx - rX * 1.06, cy + rY * 0.36, cx - rX * 1.08, cy - rY * 0.22);
+    // Fuller, lusher rounded crown & soft Korean wispy bangs (mái bay / mái thưa)
+    ctx.moveTo(cx - rX * 0.24, cy + rY * 0.50);
+    ctx.quadraticCurveTo(cx - rX * 1.12, cy + rY * 0.36, cx - rX * 1.14, cy - rY * 0.24);
     ctx.bezierCurveTo(
-      cx - rX * 1.08, cy - rY * 1.02,
-      cx - rX * 0.18, cy - rY * 1.18,
-      cx + rX * 0.45, cy - rY * 1.06
+      cx - rX * 1.14, cy - rY * 1.12,
+      cx - rX * 0.18, cy - rY * 1.28,
+      cx + rX * 0.50, cy - rY * 1.12
     );
-    // Airy wispy bangs framing forehead
-    ctx.quadraticCurveTo(cx + rX * 1.04, cy - rY * 0.86, cx + rX * 1.08, cy - rY * 0.24 + bounce * 0.5);
-    ctx.quadraticCurveTo(cx + rX * 0.88, cy - rY * 0.48, cx + rX * 0.66, cy - rY * 0.16 + bounce * 0.4);
-    ctx.quadraticCurveTo(cx + rX * 0.48, cy - rY * 0.56, cx + rX * 0.28, cy - rY * 0.12);
-    // Tucked smoothly behind ear, leaving delicate face-framing side lock
-    ctx.quadraticCurveTo(cx + rX * 0.05, cy - rY * 0.32, cx - rX * 0.1, cy - rY * 0.06);
-    ctx.quadraticCurveTo(cx - rX * 0.24, cy + rY * 0.22, cx - rX * 0.22, cy + rY * 0.48);
+    // Airy curved bangs sweeping gently above brow so her sparkling eye shines clearly!
+    ctx.quadraticCurveTo(cx + rX * 1.06, cy - rY * 0.90, cx + rX * 1.04, cy - rY * 0.34 + bounce * 0.42);
+    ctx.quadraticCurveTo(cx + rX * 0.86, cy - rY * 0.56, cx + rX * 0.68, cy - rY * 0.28 + bounce * 0.32);
+    ctx.quadraticCurveTo(cx + rX * 0.50, cy - rY * 0.62, cx + rX * 0.30, cy - rY * 0.20);
+    ctx.quadraticCurveTo(cx + rX * 0.06, cy - rY * 0.36, cx - rX * 0.10, cy - rY * 0.06);
+    ctx.quadraticCurveTo(cx - rX * 0.26, cy + rY * 0.22, cx - rX * 0.24, cy + rY * 0.50);
     ctx.closePath();
     ctx.fill();
 
-    // Delicate cheek-framing side tendril (hime lock) gently swaying!
+    // Graceful curved face-framing side lock (mái bay ôm má) tapering to soft inward curl
     ctx.fillStyle = hairColor.base;
     ctx.beginPath();
-    ctx.moveTo(cx + rX * 0.25, cy - rY * 0.28);
-    ctx.quadraticCurveTo(cx + rX * 0.32, cy + rY * 0.32, cx + rX * 0.14 + bounce * 0.8, cy + rY * 0.88);
-    ctx.quadraticCurveTo(cx + rX * 0.02 + bounce * 0.4, cy + rY * 0.38, cx + rX * 0.06, cy - rY * 0.16);
+    ctx.moveTo(cx + rX * 0.28, cy - rY * 0.34);
+    ctx.bezierCurveTo(
+      cx + rX * 0.36, cy + rY * 0.24,
+      cx + rX * 0.24 + bounce * 0.6, cy + rY * 0.78,
+      cx + rX * 0.38 + bounce * 0.85, cy + rY * 1.14
+    );
+    ctx.bezierCurveTo(
+      cx + rX * 0.06 + bounce * 0.5, cy + rY * 0.82,
+      cx + rX * 0.04, cy + rY * 0.30,
+      cx + rX * 0.06, cy - rY * 0.18
+    );
     ctx.closePath();
     ctx.fill();
 
-    // Silky curved hair gloss band
+    // Glossy twin silk highlight arcs (anime angel-ring sheen!)
     ctx.strokeStyle = hairColor.highlight;
-    ctx.lineWidth = Math.max(1.5, headH * 0.058);
+    ctx.lineWidth = Math.max(1.6, headH * 0.062);
     ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(cx - rX * 0.55, cy - rY * 0.62);
-    ctx.quadraticCurveTo(cx - rX * 0.02, cy - rY * 0.88, cx + rX * 0.48, cy - rY * 0.72);
+    ctx.moveTo(cx - rX * 0.64, cy - rY * 0.64);
+    ctx.quadraticCurveTo(cx - rX * 0.06, cy - rY * 0.96, cx + rX * 0.42, cy - rY * 0.82);
+    ctx.stroke();
+
+    ctx.lineWidth = Math.max(1.0, headH * 0.032);
+    ctx.beginPath();
+    ctx.moveTo(cx + rX * 0.56, cy - rY * 0.74);
+    ctx.quadraticCurveTo(cx + rX * 0.74, cy - rY * 0.64, cx + rX * 0.84, cy - rY * 0.48);
     ctx.stroke();
 
     // Warm golden rim-light along crown & forehead bangs
@@ -1362,8 +1475,8 @@ window.CoupleWalk.CharacterRenderer = (function () {
       ctx.strokeStyle = `rgba(255, 226, 172, ${(rimBoost * 0.55).toFixed(3)})`;
       ctx.lineWidth = Math.max(1.3, headH * 0.046);
       ctx.beginPath();
-      ctx.moveTo(cx - rX * 0.42, cy - rY * 1.06);
-      ctx.quadraticCurveTo(cx + rX * 0.32, cy - rY * 1.12, cx + rX * 0.92, cy - rY * 0.6);
+      ctx.moveTo(cx - rX * 0.42, cy - rY * 1.14);
+      ctx.quadraticCurveTo(cx + rX * 0.32, cy - rY * 1.20, cx + rX * 0.94, cy - rY * 0.62);
       ctx.stroke();
     }
   }

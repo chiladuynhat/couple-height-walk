@@ -40,6 +40,7 @@
     boyCm: state.boyCm,
     girlCm: state.girlCm,
     walkPhase: 0.4,
+    walkBlend: 1.0,
     scrollPx: 120,
     timeSec: 0,
     lastFrameMs: performance.now()
@@ -328,15 +329,24 @@
     anim.lastFrameMs = nowMs;
     anim.timeSec += dt;
 
-    // Smooth height easing
+    // Smooth height & play/pause deceleration easing
     const ease = 1 - Math.exp(-14 * dt);
     anim.boyCm += (state.boyCm - anim.boyCm) * ease;
     anim.girlCm += (state.girlCm - anim.girlCm) * ease;
 
-    if (state.isPlaying) {
-      const angularSpeed = 4.65 * state.speed;
+    const targetBlend = state.isPlaying ? 1.0 : 0.0;
+    const blendEase = 1 - Math.exp(-7.5 * dt);
+    anim.walkBlend += (targetBlend - anim.walkBlend) * blendEase;
+
+    if (anim.walkBlend > 0.002) {
+      const angularSpeed = 4.35 * state.speed * anim.walkBlend;
       anim.walkPhase += angularSpeed * dt;
-      anim.scrollPx += 66 * state.speed * dt;
+      // Exact ground-speed sync: matches planted foot backward speed for zero foot-skating!
+      const avgPxPerCm = (viewHeight * 0.67) / 200;
+      const avgH = ((anim.boyCm + anim.girlCm) * 0.5) * avgPxPerCm;
+      const stridePx = avgH * 0.25 * anim.walkBlend;
+      const stanceSec = (0.55 * Math.PI * 2) / Math.max(0.01, angularSpeed);
+      anim.scrollPx += (stridePx / stanceSec) * dt;
     }
 
     renderScene();
@@ -369,6 +379,7 @@
       gender: "boy",
       phase: anim.walkPhase,
       isWalking: state.isPlaying,
+      walkBlend: anim.walkBlend,
       timeSec: anim.timeSec
     });
 
@@ -379,6 +390,7 @@
       gender: "girl",
       phase: anim.walkPhase + 0.45,
       isWalking: state.isPlaying,
+      walkBlend: anim.walkBlend,
       timeSec: anim.timeSec
     });
 
