@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chiều Cao Đôi Mình — 2D Couple Height Walk</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="app-shell">
+    <!-- Interactive 2D Stage -->
+    <section class="stage-card" aria-label="Mô phỏng chiều cao cặp đôi dạo phố">
+      <canvas id="sceneCanvas" class="stage-canvas"></canvas>
+
+      <!-- Top-right floating action controls -->
+      <div class="stage-overlay-top">
+        <button id="holdHandsBtn" class="icon-pill-btn active" type="button" title="Nắm tay nhau" aria-pressed="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+          </svg>
+          <span>Nắm tay</span>
+        </button>
+
+        <button id="playPauseBtn" class="circle-icon-btn" type="button" title="Tạm dừng / Tiếp tục (Space)" aria-label="Tạm dừng">
+          <svg id="pauseIcon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <rect x="6" y="4" width="4" height="16" rx="1.5"/>
+            <rect x="14" y="4" width="4" height="16" rx="1.5"/>
+          </svg>
+          <svg id="playIcon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" class="hidden" aria-hidden="true">
+            <path d="M7.5 4.65a1.2 1.2 0 0 1 1.82-1.03l11.2 6.85a1.2 1.2 0 0 1 0 2.06l-11.2 6.85A1.2 1.2 0 0 1 7.5 18.35V4.65Z"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Subtle bottom-right height difference badge -->
+      <div class="diff-badge" id="diffBadge" aria-live="polite">
+        <span class="diff-value" id="diffValue">Chênh 17 cm</span>
+        <span class="diff-sep">·</span>
+        <span class="diff-note" id="diffNote">Vừa tầm tựa vai</span>
+      </div>
+    </section>
+
+    <!-- Primary Height Sliders (faithful to reference video layout) -->
+    <section class="controls-card" aria-label="Điều chỉnh chiều cao">
+      <div class="slider-group">
+        <div class="slider-header">
+          <label class="slider-label" for="girlHeight">
+            <span class="dot dot-girl"></span>
+            <input id="girlNameInput" class="inline-name-input" type="text" value="Girl" maxlength="14" aria-label="Tên bạn nữ">
+            <span class="label-suffix">height</span>
+          </label>
+          <span class="slider-readout" id="girlHeightValue">157 cm</span>
+        </div>
+        <div class="range-wrap">
+          <input id="girlHeight" class="styled-range range-girl" type="range" min="135" max="205" value="157" step="1">
+        </div>
+      </div>
+
+      <div class="slider-group">
+        <div class="slider-header">
+          <label class="slider-label" for="boyHeight">
+            <span class="dot dot-boy"></span>
+            <input id="boyNameInput" class="inline-name-input" type="text" value="Boy" maxlength="14" aria-label="Tên bạn nam">
+            <span class="label-suffix">height</span>
+          </label>
+          <span class="slider-readout" id="boyHeightValue">174 cm</span>
+        </div>
+        <div class="range-wrap">
+          <input id="boyHeight" class="styled-range range-boy" type="range" min="135" max="205" value="174" step="1">
+        </div>
+      </div>
+    </section>
+
+    <!-- Styling & Atmosphere Panel -->
+    <section class="studio-card" aria-label="Tùy chỉnh trang phục và bối cảnh">
+      <div class="studio-tabs" role="tablist">
+        <button class="studio-tab active" type="button" role="tab" aria-selected="true" data-tab="boy">Bạn nam</button>
+        <button class="studio-tab" type="button" role="tab" aria-selected="false" data-tab="girl">Bạn nữ</button>
+        <button class="studio-tab" type="button" role="tab" aria-selected="false" data-tab="scene">Bối cảnh</button>
+      </div>
+
+      <!-- Boy customization -->
+      <div class="studio-panel active" data-panel="boy">
+        <div class="option-row">
+          <span class="option-title">Trang phục</span>
+          <div class="chip-grid" id="boyOutfitGrid"></div>
+        </div>
+        <div class="option-row">
+          <span class="option-title">Kiểu tóc</span>
+          <div class="chip-grid" id="boyHairStyleGrid"></div>
+        </div>
+        <div class="option-row inline-split">
+          <div class="split-col">
+            <span class="option-title">Màu tóc</span>
+            <div class="swatch-row" id="boyHairColorRow"></div>
+          </div>
+          <div class="split-col">
+            <span class="option-title">Phụ kiện</span>
+            <div class="toggle-row">
+              <button class="mini-toggle active" type="button" id="boyCapToggle">Mũ lưỡi trai</button>
+              <button class="mini-toggle active" type="button" id="boyBagToggle">Túi đeo chéo</button>
+              <button class="mini-toggle" type="button" id="boyGlassesToggle">Kính cận</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Girl customization -->
+      <div class="studio-panel" data-panel="girl">
+        <div class="option-row">
+          <span class="option-title">Trang phục</span>
+          <div class="chip-grid" id="girlOutfitGrid"></div>
+        </div>
+        <div class="option-row">
+          <span class="option-title">Kiểu tóc</span>
+          <div class="chip-grid" id="girlHairStyleGrid"></div>
+        </div>
+        <div class="option-row inline-split">
+          <div class="split-col">
+            <span class="option-title">Màu tóc</span>
+            <div class="swatch-row" id="girlHairColorRow"></div>
+          </div>
+          <div class="split-col">
+            <span class="option-title">Phụ kiện</span>
+            <div class="toggle-row">
+              <button class="mini-toggle active" type="button" id="girlRibbonToggle">Nơ tóc</button>
+              <button class="mini-toggle" type="button" id="girlBagToggle">Túi mini</button>
+              <button class="mini-toggle" type="button" id="girlGlassesToggle">Kính mắt</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Scene & Pace -->
+      <div class="studio-panel" data-panel="scene">
+        <div class="option-row">
+          <span class="option-title">Không gian</span>
+          <div class="chip-grid" id="sceneMoodGrid"></div>
+        </div>
+        <div class="option-row inline-split">
+          <div class="split-col">
+            <span class="option-title">Nhịp bước</span>
+            <div class="toggle-row" id="speedRow">
+              <button class="mini-toggle" type="button" data-speed="0.7">Chậm rãi</button>
+              <button class="mini-toggle active" type="button" data-speed="1">Dạo phố</button>
+              <button class="mini-toggle" type="button" data-speed="1.35">Nhanh nhẹn</button>
+            </div>
+          </div>
+          <div class="split-col">
+            <span class="option-title">Vị trí đứng</span>
+            <div class="toggle-row">
+              <button class="mini-toggle active" type="button" id="swapOrderBtn">Đổi vị trí nam / nữ</button>
+              <button class="mini-toggle" type="button" id="resetDefaultBtn">Mặc định</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script defer src="js/presets.js"></script>
+  <script defer src="js/sceneRenderer.js"></script>
+  <script defer src="js/characterRenderer.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1457 @@
+window.CoupleWalk = window.CoupleWalk || {};
+
+window.CoupleWalk.CharacterRenderer = (function () {
+  // Analytical 2-bone Inverse Kinematics solver for natural elbow & knee bending
+  function solveTwoBoneIK(sx, sy, tx, ty, l1, l2, bendSign) {
+    const dx = tx - sx;
+    const dy = ty - sy;
+    const rawDist = Math.hypot(dx, dy) || 0.0001;
+    const maxDist = l1 + l2 - 0.4;
+    const minDist = Math.abs(l1 - l2) + 0.4;
+    const dist = Math.max(minDist, Math.min(maxDist, rawDist));
+
+    const baseAngle = Math.atan2(dy, dx);
+    const cosA = Math.max(-1, Math.min(1, (l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist)));
+    const angleA = Math.acos(cosA);
+    const shoulderAngle = baseAngle + bendSign * angleA;
+
+    const jx = sx + Math.cos(shoulderAngle) * l1;
+    const jy = sy + Math.sin(shoulderAngle) * l1;
+    const ex = sx + (dx / rawDist) * dist;
+    const ey = sy + (dy / rawDist) * dist;
+    return { jx, jy, ex, ey };
+  }
+
+  // Smooth natural walking leg kinematics for side-profile facing right (+X)
+  function computeLegPose(hipX, hipY, thighLen, shinLen, phase, strideScale) {
+    // Hip angle swings forward (+) and backward (-) with a relaxed romantic stroll cadence
+    const swing = Math.sin(phase);
+    const lift = Math.max(0, Math.cos(phase));
+    const hipAngle = swing * 0.31 * strideScale + 0.03;
+
+    // Natural knee flexion: bends smoothly during swing phase, soft extension on front step
+    const kneeFlex =
+      Math.max(0, -Math.sin(phase - 0.55)) * 0.50 * strideScale +
+      lift * 0.22 * strideScale +
+      0.05;
+
+    const kneeX = hipX + Math.sin(hipAngle) * thighLen;
+    const kneeY = hipY + Math.cos(hipAngle) * thighLen;
+
+    const shinAngle = hipAngle - kneeFlex;
+    const ankleX = kneeX + Math.sin(shinAngle) * shinLen;
+    const ankleY = kneeY + Math.cos(shinAngle) * shinLen;
+
+    // Foot pitch: toes lift slightly on heel strike, push off smoothly on back step
+    const footPitch = -shinAngle * 0.42 + Math.cos(phase) * 0.08;
+
+    return { hipX, hipY, kneeX, kneeY, ankleX, ankleY, hipAngle, shinAngle, footPitch };
+  }
+
+  // Organic staggered blink (returns 0 = open, 1 = closed)
+  function getBlinkAmount(timeSec, seedOffset) {
+    const cycle = 4.3;
+    const t = ((timeSec + seedOffset) % cycle + cycle) % cycle;
+    if (t > 0.14) return 0;
+    return Math.sin((t / 0.14) * Math.PI);
+  }
+
+  // Compute skeleton landmarks calibrated so bottom of sole = groundY and crown = groundY - heightPx
+  function buildSkeleton(opts) {
+    const {
+      x,
+      groundY,
+      heightPx,
+      gender,
+      phase,
+      isWalking,
+      timeSec
+    } = opts;
+
+    const isBoy = gender === "boy";
+    const H = heightPx;
+
+    // Stride amplitude scales smoothly down when paused
+    const strideScale = isWalking ? 1.0 : 0.10;
+    const walkBob = isWalking ? Math.abs(Math.sin(phase)) * (H * 0.008) : Math.sin(timeSec * 1.6) * (H * 0.0018);
+
+    // Exact anatomical landmarks calibrated so sole rests on groundY (0 cm) and crown hits groundY - H (exact cm!)
+    const soleH = H * 0.040;
+    const thighLen = H * (isBoy ? 0.242 : 0.240);
+    const shinLen = H * (isBoy ? 0.236 : 0.232);
+
+    const baseHipY = groundY - soleH - (thighLen + shinLen) * 0.965 - walkBob;
+    const hipX = x;
+
+    const legFront = computeLegPose(hipX, baseHipY, thighLen, shinLen, phase, strideScale);
+    const legBack = computeLegPose(hipX, baseHipY, thighLen, shinLen, phase + Math.PI, strideScale);
+
+    // Ground clamp: supporting foot sits cleanly on sidewalk
+    const lowestAnkleY = Math.max(legFront.ankleY, legBack.ankleY);
+    const targetAnkleY = groundY - soleH;
+    const dyGround = targetAnkleY - lowestAnkleY;
+
+    const hipY = baseHipY + dyGround;
+    legFront.hipY += dyGround;
+    legFront.kneeY += dyGround;
+    legFront.ankleY += dyGround;
+    legBack.hipY += dyGround;
+    legBack.kneeY += dyGround;
+    legBack.ankleY += dyGround;
+
+    // Anchor head crown directly to exact calibrated height (groundY - H - walkBob)
+    const lean = isWalking ? 0.036 : 0.012;
+    const headH = H * (isBoy ? 0.132 : 0.136);
+    const headW = headH * (isBoy ? 0.88 : 0.86);
+    const neckLen = H * (isBoy ? 0.036 : 0.037);
+
+    const headTopY = groundY - H - walkBob;
+    const headCenterY = headTopY + headH * 0.56;
+    const headBaseY = headCenterY + headH * 0.44;
+    const shoulderY = headBaseY + neckLen;
+
+    const torsoSpanY = Math.max(H * 0.24, hipY - shoulderY);
+    const shoulderX = hipX + Math.sin(lean) * torsoSpanY;
+    const waistX = hipX + Math.sin(lean) * (torsoSpanY * 0.36);
+    const waistY = hipY - torsoSpanY * 0.36;
+
+    const headBaseX = shoulderX + H * (isBoy ? 0.010 : 0.011);
+    const headCenterX = headBaseX + H * 0.004;
+
+    // Arm lengths proportional to exact torso & H
+    const upperArmLen = H * (isBoy ? 0.168 : 0.160);
+    const foreArmLen = H * (isBoy ? 0.156 : 0.148);
+
+    // Default FK arm swing (opposite to same-side leg)
+    const makeFKArm = (armPhase) => {
+      const aSwing = Math.sin(armPhase + Math.PI) * 0.24 * strideScale;
+      const elbowBend = 0.22 + Math.max(0, Math.sin(armPhase + Math.PI)) * 0.18 * strideScale;
+      const ex = shoulderX + Math.sin(aSwing) * upperArmLen;
+      const ey = shoulderY + Math.cos(aSwing) * upperArmLen;
+      const wx = ex + Math.sin(aSwing + elbowBend) * foreArmLen;
+      const wy = ey + Math.cos(aSwing + elbowBend) * foreArmLen;
+      return { sx: shoulderX, sy: shoulderY, ex, ey, wx, wy };
+    };
+
+    const armFront = makeFKArm(phase);
+    const armBack = makeFKArm(phase + Math.PI);
+
+    return {
+      x,
+      groundY,
+      H,
+      isBoy,
+      soleH,
+      hipX,
+      hipY,
+      waistX,
+      waistY,
+      shoulderX,
+      shoulderY,
+      headBaseX,
+      headBaseY,
+      headCenterX,
+      headCenterY,
+      headTopY,
+      headH,
+      headW,
+      lean,
+      upperArmLen,
+      foreArmLen,
+      legFront,
+      legBack,
+      armFront,
+      armBack,
+      phase,
+      walkBob
+    };
+  }
+
+  // Apply 2-bone IK so trailing character's front hand clasps leading character's back hand naturally
+  function applyHandHoldingIK(trailingSkel, leadingSkel, phase, isWalking) {
+    const swayX = isWalking ? Math.sin(phase) * (trailingSkel.H * 0.011) : 0;
+    const swayY = isWalking ? Math.cos(phase * 2) * (trailingSkel.H * 0.005) : 0;
+
+    // Clasp target sits softly between both torsos at relaxed arm-hang height
+    const midX = trailingSkel.shoulderX * 0.48 + leadingSkel.shoulderX * 0.52 + swayX;
+    const trailNaturalY = trailingSkel.shoulderY + (trailingSkel.upperArmLen + trailingSkel.foreArmLen) * 0.89;
+    const leadNaturalY = leadingSkel.shoulderY + (leadingSkel.upperArmLen + leadingSkel.foreArmLen) * 0.89;
+    const midY = (trailNaturalY + leadNaturalY) * 0.5 + swayY;
+
+    // Trailing arm reaches down-right (bendSign = +1 bends elbow naturally backward/down)
+    // Leading arm reaches down-left (bendSign = -1 keeps elbow gently down/relaxed instead of winging up!)
+    const trailIK = solveTwoBoneIK(
+      trailingSkel.shoulderX,
+      trailingSkel.shoulderY,
+      midX,
+      midY,
+      trailingSkel.upperArmLen,
+      trailingSkel.foreArmLen,
+      1
+    );
+
+    const leadIK = solveTwoBoneIK(
+      leadingSkel.shoulderX,
+      leadingSkel.shoulderY,
+      trailIK.ex,
+      trailIK.ey,
+      leadingSkel.upperArmLen,
+      leadingSkel.foreArmLen,
+      -1
+    );
+
+    const claspX = (trailIK.ex + leadIK.ex) * 0.5;
+    const claspY = (trailIK.ey + leadIK.ey) * 0.5;
+
+    const finalTrail = solveTwoBoneIK(
+      trailingSkel.shoulderX,
+      trailingSkel.shoulderY,
+      claspX,
+      claspY,
+      trailingSkel.upperArmLen,
+      trailingSkel.foreArmLen,
+      1
+    );
+    const finalLead = solveTwoBoneIK(
+      leadingSkel.shoulderX,
+      leadingSkel.shoulderY,
+      claspX,
+      claspY,
+      leadingSkel.upperArmLen,
+      leadingSkel.foreArmLen,
+      -1
+    );
+
+    trailingSkel.armFront = {
+      sx: trailingSkel.shoulderX,
+      sy: trailingSkel.shoulderY,
+      ex: finalTrail.jx,
+      ey: finalTrail.jy,
+      wx: finalTrail.ex,
+      wy: finalTrail.ey,
+      isHolding: true
+    };
+    leadingSkel.armBack = {
+      sx: leadingSkel.shoulderX,
+      sy: leadingSkel.shoulderY,
+      ex: finalLead.jx,
+      ey: finalLead.jy,
+      wx: finalLead.ex,
+      wy: finalLead.ey,
+      isHolding: true
+    };
+
+    return { claspX, claspY };
+  }
+
+  // Helper: draw tapered smooth limb capsule between two points
+  function drawTaperedSegment(ctx, x1, y1, x2, y2, r1, r2, fillStyle) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+
+    ctx.fillStyle = fillStyle;
+    ctx.beginPath();
+    ctx.moveTo(x1 + nx * r1, y1 + ny * r1);
+    ctx.lineTo(x2 + nx * r2, y2 + ny * r2);
+    ctx.arc(x2, y2, r2, Math.atan2(ny, nx), Math.atan2(-ny, -nx), false);
+    ctx.lineTo(x1 - nx * r1, y1 - ny * r1);
+    ctx.arc(x1, y1, r1, Math.atan2(-ny, -nx), Math.atan2(ny, nx), false);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Detailed Shoe renderer (sneakers, platform sneakers, loafers, Mary Janes, heels)
+  function drawShoe(ctx, leg, soleH, H, outfit, isBoy, isBack) {
+    ctx.save();
+    ctx.translate(leg.ankleX, leg.ankleY);
+    ctx.rotate(leg.footPitch);
+
+    const shoeLen = H * (isBoy ? 0.112 : 0.095);
+    const heelBack = -shoeLen * 0.28;
+    const toeFront = shoeLen * 0.72;
+    const bottomY = soleH;
+    const topY = -soleH * 0.25;
+
+    const mainCol = isBack ? darkenHex(outfit.shoeColor, 0.82) : outfit.shoeColor;
+    const soleCol = isBack ? darkenHex(outfit.soleColor, 0.82) : outfit.soleColor;
+    const accentCol = isBack ? darkenHex(outfit.shoeAccent, 0.82) : outfit.shoeAccent;
+
+    if (!isBoy && outfit.shoeStyle === "heel") {
+      // Elegant low-heel ankle-strap pump
+      ctx.fillStyle = mainCol;
+      ctx.beginPath();
+      ctx.moveTo(heelBack, topY + soleH * 0.3);
+      ctx.lineTo(heelBack + shoeLen * 0.14, bottomY);
+      ctx.lineTo(heelBack + shoeLen * 0.25, bottomY);
+      ctx.lineTo(heelBack + shoeLen * 0.27, bottomY - soleH * 0.45);
+      ctx.quadraticCurveTo(shoeLen * 0.25, bottomY - soleH * 0.35, toeFront, bottomY);
+      ctx.quadraticCurveTo(toeFront + shoeLen * 0.08, bottomY - soleH * 0.4, toeFront - shoeLen * 0.12, topY + soleH * 0.45);
+      ctx.quadraticCurveTo(shoeLen * 0.12, topY + soleH * 0.7, heelBack + shoeLen * 0.16, topY + soleH * 0.2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Delicate ankle strap
+      ctx.strokeStyle = accentCol;
+      ctx.lineWidth = Math.max(1.2, H * 0.006);
+      ctx.beginPath();
+      ctx.moveTo(heelBack + shoeLen * 0.06, topY + soleH * 0.1);
+      ctx.lineTo(shoeLen * 0.18, topY + soleH * 0.15);
+      ctx.stroke();
+    } else if (!isBoy && outfit.shoeStyle === "maryjane") {
+      // Glossy Mary Jane with chunky sole & gold buckle strap
+      ctx.fillStyle = soleCol;
+      ctx.beginPath();
+      ctx.roundRect(heelBack, bottomY - soleH * 0.48, shoeLen, soleH * 0.48, soleH * 0.22);
+      ctx.fill();
+
+      ctx.fillStyle = mainCol;
+      ctx.beginPath();
+      ctx.moveTo(heelBack + 1, bottomY - soleH * 0.38);
+      ctx.lineTo(heelBack + 2, topY + soleH * 0.12);
+      ctx.quadraticCurveTo(shoeLen * 0.12, topY + soleH * 0.65, shoeLen * 0.35, topY + soleH * 0.48);
+      ctx.quadraticCurveTo(toeFront, topY + soleH * 0.32, toeFront, bottomY - soleH * 0.38);
+      ctx.closePath();
+      ctx.fill();
+
+      // Strap across instep
+      ctx.strokeStyle = mainCol;
+      ctx.lineWidth = Math.max(1.6, H * 0.008);
+      ctx.beginPath();
+      ctx.moveTo(shoeLen * 0.05, topY + soleH * 0.32);
+      ctx.lineTo(shoeLen * 0.28, topY + soleH * 0.45);
+      ctx.stroke();
+
+      ctx.fillStyle = accentCol;
+      ctx.beginPath();
+      ctx.arc(shoeLen * 0.18, topY + soleH * 0.39, H * 0.0055, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (isBoy && outfit.shoeStyle === "loafer") {
+      // Polished leather gentleman loafer
+      ctx.fillStyle = soleCol;
+      ctx.beginPath();
+      ctx.roundRect(heelBack, bottomY - soleH * 0.36, shoeLen, soleH * 0.36, soleH * 0.15);
+      ctx.fill();
+
+      ctx.fillStyle = mainCol;
+      ctx.beginPath();
+      ctx.moveTo(heelBack, bottomY - soleH * 0.3);
+      ctx.lineTo(heelBack + 2, topY + soleH * 0.05);
+      ctx.quadraticCurveTo(shoeLen * 0.22, topY + soleH * 0.25, toeFront - shoeLen * 0.1, topY + soleH * 0.45);
+      ctx.quadraticCurveTo(toeFront + shoeLen * 0.05, bottomY - soleH * 0.45, toeFront, bottomY - soleH * 0.3);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle highlight along leather vamp
+      ctx.strokeStyle = accentCol;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(shoeLen * 0.15, topY + soleH * 0.45);
+      ctx.quadraticCurveTo(shoeLen * 0.42, topY + soleH * 0.45, toeFront - shoeLen * 0.16, topY + soleH * 0.58);
+      ctx.stroke();
+    } else {
+      // Clean stylized minimalist / platform sneaker
+      const soleThickness = outfit.shoeStyle === "platform" ? soleH * 0.56 : soleH * 0.42;
+
+      // Upper body
+      ctx.fillStyle = mainCol;
+      ctx.beginPath();
+      ctx.moveTo(heelBack + 1, bottomY - soleThickness + 1);
+      ctx.lineTo(heelBack + 2, topY + soleH * 0.05);
+      ctx.quadraticCurveTo(shoeLen * 0.12, topY + soleH * 0.18, shoeLen * 0.36, topY + soleH * 0.35);
+      ctx.quadraticCurveTo(toeFront - shoeLen * 0.04, topY + soleH * 0.38, toeFront, bottomY - soleThickness + 1);
+      ctx.closePath();
+      ctx.fill();
+
+      // Heel accent tab
+      ctx.fillStyle = accentCol;
+      ctx.beginPath();
+      ctx.roundRect(heelBack + 1, topY + soleH * 0.08, shoeLen * 0.2, soleH * 0.42, 2);
+      ctx.fill();
+
+      // Crisp midsole
+      ctx.fillStyle = soleCol;
+      ctx.beginPath();
+      ctx.roundRect(heelBack, bottomY - soleThickness, shoeLen + 1, soleThickness, soleThickness * 0.42);
+      ctx.fill();
+
+      // Subtle lace strokes
+      ctx.strokeStyle = "rgba(120, 128, 145, 0.45)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(shoeLen * 0.18, topY + soleH * 0.28);
+      ctx.lineTo(shoeLen * 0.28, topY + soleH * 0.34);
+      ctx.moveTo(shoeLen * 0.26, topY + soleH * 0.34);
+      ctx.lineTo(shoeLen * 0.36, topY + soleH * 0.39);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  // Draw one leg (tailored pants, wide-leg flowing trousers, or slender leg + sock for skirts)
+  function drawLeg(ctx, skel, leg, outfit, isBack) {
+    const { H, isBoy, soleH } = skel;
+    const isSkirtOrDress = !isBoy && (outfit.bottomStyle === "pleated-skirt" || outfit.bottomStyle === "midi-dress");
+
+    if (isSkirtOrDress) {
+      const skinTone = isBack ? "#e5bfa9" : "#fbe0d0";
+      const thighR = H * 0.029;
+      const kneeR = H * 0.022;
+      const ankleR = H * 0.015;
+
+      drawTaperedSegment(ctx, leg.hipX, leg.hipY, leg.kneeX, leg.kneeY, thighR, kneeR, skinTone);
+      drawTaperedSegment(ctx, leg.kneeX, leg.kneeY, leg.ankleX, leg.ankleY, kneeR, ankleR, skinTone);
+
+      // Mid-calf white socks for pleated skirt outfit
+      if (outfit.sockColor) {
+        const sockStartX = leg.kneeX + (leg.ankleX - leg.kneeX) * 0.52;
+        const sockStartY = leg.kneeY + (leg.ankleY - leg.kneeY) * 0.52;
+        const sockCol = isBack ? darkenHex(outfit.sockColor, 0.85) : outfit.sockColor;
+        drawTaperedSegment(ctx, sockStartX, sockStartY, leg.ankleX, leg.ankleY, ankleR * 1.18, ankleR * 1.06, sockCol);
+      }
+
+      drawShoe(ctx, leg, soleH, H, outfit, isBoy, isBack);
+      return;
+    }
+
+    // Pants / Wide-leg flowing trousers
+    const baseCol = isBoy ? outfit.pantsColor : outfit.bottomColor;
+    const shadowCol = isBoy ? outfit.pantsShadow : outfit.bottomShadow;
+    const fillCol = isBack ? shadowCol : baseCol;
+
+    const isWide = !isBoy && outfit.bottomStyle === "wide-pants";
+    const isRelaxed = isBoy && outfit.pantsStyle === "relaxed";
+
+    const hipR = H * (isWide ? 0.044 : isBoy ? 0.045 : 0.040);
+    const kneeR = H * (isWide ? 0.041 : isRelaxed ? 0.036 : 0.031);
+    const cuffR = H * (isWide ? 0.046 : isRelaxed ? 0.033 : 0.026);
+
+    // Draw shoe slightly tucked behind cuff for wide-leg trousers
+    if (isWide) {
+      drawShoe(ctx, leg, soleH, H, outfit, isBoy, isBack);
+    }
+
+    // Smooth pant polygon from hip -> knee -> ankle hem (avoids harsh circle joints)
+    const drawPantCloth = () => {
+      const dx1 = leg.kneeX - leg.hipX;
+      const dy1 = leg.kneeY - leg.hipY;
+      const len1 = Math.hypot(dx1, dy1) || 1;
+      const nx1 = -dy1 / len1;
+      const ny1 = dx1 / len1;
+
+      const dx2 = leg.ankleX - leg.kneeX;
+      const dy2 = leg.ankleY - leg.kneeY;
+      const len2 = Math.hypot(dx2, dy2) || 1;
+      const nx2 = -dy2 / len2;
+      const ny2 = dx2 / len2;
+
+      const nkx = (nx1 + nx2) * 0.5;
+      const nky = (ny1 + ny2) * 0.5;
+
+      // Hem reaches slightly closer to ground for wide-leg trousers
+      const hemExt = isWide ? soleH * 0.42 : 0;
+      const hemX = leg.ankleX + (dx2 / len2) * hemExt;
+      const hemY = leg.ankleY + (dy2 / len2) * hemExt;
+
+      ctx.fillStyle = fillCol;
+      ctx.beginPath();
+      ctx.moveTo(leg.hipX + nx1 * hipR, leg.hipY + ny1 * hipR);
+      ctx.quadraticCurveTo(leg.kneeX + nkx * kneeR, leg.kneeY + nky * kneeR, hemX + nx2 * cuffR, hemY + ny2 * cuffR);
+      ctx.lineTo(hemX - nx2 * cuffR, hemY - ny2 * cuffR);
+      ctx.quadraticCurveTo(leg.kneeX - nkx * kneeR, leg.kneeY - nky * kneeR, leg.hipX - nx1 * hipR, leg.hipY - ny1 * hipR);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle center-crease / fabric highlight on front leg
+      if (!isBack) {
+        ctx.strokeStyle = isWide ? "rgba(180, 170, 175, 0.32)" : "rgba(255, 255, 255, 0.08)";
+        ctx.lineWidth = Math.max(1, H * 0.0045);
+        ctx.beginPath();
+        ctx.moveTo(leg.hipX + nx1 * hipR * 0.35, leg.hipY + H * 0.03);
+        ctx.quadraticCurveTo(leg.kneeX + nkx * kneeR * 0.25, leg.kneeY, hemX + nx2 * cuffR * 0.2, hemY - 2);
+        ctx.stroke();
+      }
+    };
+
+    drawPantCloth();
+
+    if (!isWide) {
+      drawShoe(ctx, leg, soleH, H, outfit, isBoy, isBack);
+    }
+  }
+
+  // Flowing Skirt or Midi Dress (layered between back leg and front leg or draping over both)
+  function drawSkirtOrDressBottom(ctx, skel, outfit) {
+    const { H, waistX, waistY, legFront, legBack, phase } = skel;
+    const isMidi = outfit.bottomStyle === "midi-dress";
+    const skirtLen = H * (isMidi ? 0.34 : 0.175);
+
+    const strideSpread = Math.abs(legFront.kneeX - legBack.kneeX);
+    const swayBack = -H * (isMidi ? 0.075 : 0.052) - strideSpread * 0.28 + Math.sin(phase * 2) * (H * 0.008);
+    const swayFront = H * (isMidi ? 0.078 : 0.056) + strideSpread * 0.32;
+
+    const topW = H * 0.044;
+    const hemY = waistY + skirtLen;
+
+    // Back hem depth shadow
+    ctx.fillStyle = outfit.bottomShadow;
+    ctx.beginPath();
+    ctx.moveTo(waistX - topW, waistY);
+    ctx.quadraticCurveTo(waistX + swayBack * 0.55, waistY + skirtLen * 0.55, waistX + swayBack - H * 0.014, hemY - H * 0.006);
+    ctx.lineTo(waistX + swayFront + H * 0.01, hemY - H * 0.004);
+    ctx.quadraticCurveTo(waistX + swayFront * 0.55, waistY + skirtLen * 0.55, waistX + topW, waistY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Main flowing fabric silhouette
+    ctx.fillStyle = outfit.bottomColor;
+    ctx.beginPath();
+    ctx.moveTo(waistX - topW * 0.92, waistY);
+    ctx.quadraticCurveTo(waistX + swayBack * 0.5, waistY + skirtLen * 0.55, waistX + swayBack, hemY);
+    ctx.quadraticCurveTo(waistX + (swayBack + swayFront) * 0.5, hemY + H * (isMidi ? 0.018 : 0.01), waistX + swayFront, hemY - H * 0.006);
+    ctx.quadraticCurveTo(waistX + swayFront * 0.55, waistY + skirtLen * 0.55, waistX + topW * 0.95, waistY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crisp pleats or chiffon folds
+    const foldCount = isMidi ? 3 : 4;
+    ctx.strokeStyle = isMidi ? "rgba(255, 255, 255, 0.18)" : "rgba(15, 18, 30, 0.32)";
+    ctx.lineWidth = Math.max(1, H * 0.0045);
+    for (let i = 1; i <= foldCount; i++) {
+      const t = i / (foldCount + 1);
+      const tx = waistX - topW * 0.85 + t * (topW * 1.75);
+      const bx = waistX + swayBack + t * (swayFront - swayBack);
+      ctx.beginPath();
+      ctx.moveTo(tx, waistY + H * 0.012);
+      ctx.quadraticCurveTo((tx + bx) * 0.5, waistY + skirtLen * 0.58, bx, hemY - H * 0.004);
+      ctx.stroke();
+    }
+
+    // Cinched waistband / ribbon belt
+    ctx.fillStyle = isMidi ? outfit.outerHighlight : outfit.bottomShadow;
+    ctx.beginPath();
+    ctx.roundRect(waistX - topW, waistY - H * 0.01, topW * 2, H * 0.02, 2);
+    ctx.fill();
+  }
+
+  // Draw one arm (sleeve + cuff + graceful hand)
+  function drawArm(ctx, skel, arm, outfit, isBack, rimBoost) {
+    const { H, isBoy } = skel;
+    const upperR = H * (isBoy ? 0.027 : 0.021);
+    const elbowR = H * (isBoy ? 0.023 : 0.018);
+    const wristR = H * (isBoy ? 0.018 : 0.014);
+
+    const sleeveBase = isBoy && outfit.sleeveColor ? outfit.sleeveColor : outfit.outerColor;
+    const sleeveCol = isBack ? darkenHex(sleeveBase, 0.78) : sleeveBase;
+    const skinCol = isBoy
+      ? isBack ? "#d6ab90" : "#f3d4bd"
+      : isBack ? "#e2baa3" : "#fce0d0";
+
+    // Puffed sleeve option for chiffon dress
+    const uR = !isBoy && outfit.topStyle === "dress" ? upperR * 1.38 : upperR;
+
+    drawTaperedSegment(ctx, arm.sx, arm.sy, arm.ex, arm.ey, uR, elbowR, sleeveCol);
+    drawTaperedSegment(ctx, arm.ex, arm.ey, arm.wx, arm.wy, elbowR, wristR * 1.15, sleeveCol);
+
+    // Subtle sleeve depth outline & cuff accent so front arm reads cleanly against torso
+    if (!isBack) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(18, 16, 26, 0.22)";
+      ctx.lineWidth = Math.max(1.0, H * 0.0042);
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(arm.sx - upperR * 0.85, arm.sy + H * 0.015);
+      ctx.lineTo(arm.ex - elbowR * 0.85, arm.ey);
+      ctx.lineTo(arm.wx - wristR * 0.9, arm.wy);
+      ctx.stroke();
+      ctx.restore();
+
+      const cuffCol = outfit.collarColor || outfit.outerHighlight || "rgba(255,255,255,0.25)";
+      ctx.strokeStyle = cuffCol;
+      ctx.lineWidth = Math.max(1.4, H * 0.0068);
+      const dx = arm.wx - arm.ex;
+      const dy = arm.wy - arm.ey;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      ctx.beginPath();
+      ctx.moveTo(arm.wx + nx * wristR * 1.15, arm.wy + ny * wristR * 1.15);
+      ctx.lineTo(arm.wx - nx * wristR * 1.15, arm.wy - ny * wristR * 1.15);
+      ctx.stroke();
+    }
+
+    // Graceful articulated hand
+    const handAngle = Math.atan2(arm.wy - arm.ey, arm.wx - arm.ex);
+    ctx.save();
+    ctx.translate(arm.wx, arm.wy);
+    ctx.rotate(handAngle);
+    ctx.fillStyle = skinCol;
+    ctx.beginPath();
+    ctx.ellipse(H * 0.015, 0, H * 0.020, H * 0.012, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Subtle rim light along top edge of front arm
+    if (!isBack && rimBoost > 0.08) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 224, 165, ${(rimBoost * 0.34).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.1, H * 0.005);
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(arm.sx + upperR * 0.7, arm.sy);
+      ctx.lineTo(arm.ex + elbowR * 0.7, arm.ey);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Tailored Torso (jackets, trench coat, varsity, cardigan, tweed, dress)
+  function drawTorso(ctx, skel, outfit, accessories, rimBoost) {
+    const { H, isBoy, shoulderX, shoulderY, waistX, waistY, hipX, hipY, phase } = skel;
+
+    const chestFront = H * (isBoy ? 0.078 : 0.058);
+    const chestBack = H * (isBoy ? 0.072 : 0.052);
+    const waistFront = H * (isBoy ? 0.064 : 0.045);
+    const waistBack = H * (isBoy ? 0.060 : 0.045);
+    const hemY = isBoy
+      ? outfit.topStyle === "trench" ? hipY + H * 0.145 : hipY + H * 0.005
+      : outfit.topStyle === "cardigan" || outfit.topStyle === "tweed" ? waistY + H * 0.028 : waistY + H * 0.012;
+
+    // 1. Inner shirt / turtleneck / camisole base (peeks cleanly beneath cropped jackets)
+    ctx.fillStyle = outfit.innerColor;
+    ctx.beginPath();
+    ctx.moveTo(shoulderX - chestBack * 0.72, shoulderY - H * 0.012);
+    ctx.lineTo(shoulderX + chestFront * 0.88, shoulderY - H * 0.004);
+    ctx.quadraticCurveTo(waistX + waistFront * 1.06, waistY, hipX + waistFront * 0.98, hipY + H * (isBoy ? 0.024 : 0.01));
+    ctx.lineTo(hipX - waistBack * 0.94, hipY + H * (isBoy ? 0.024 : 0.01));
+    ctx.quadraticCurveTo(waistX - waistBack * 0.95, waistY, shoulderX - chestBack * 0.72, shoulderY - H * 0.012);
+    ctx.closePath();
+    ctx.fill();
+
+    // Turtleneck / crisp collar hugging the lower neck neatly
+    if (isBoy) {
+      ctx.fillStyle = outfit.collarColor;
+      ctx.beginPath();
+      ctx.roundRect(shoulderX - H * 0.020, shoulderY - H * 0.032, H * 0.044, H * 0.026, H * 0.008);
+      ctx.fill();
+    } else {
+      // Dainty collar / knit trim at girl's neckline
+      ctx.fillStyle = outfit.innerColor;
+      ctx.beginPath();
+      ctx.roundRect(shoulderX - H * 0.020, shoulderY - H * 0.022, H * 0.046, H * 0.020, H * 0.007);
+      ctx.fill();
+    }
+
+    // 2. Outer structured garment
+    const coatSway = isBoy && outfit.topStyle === "trench" ? -H * 0.032 - Math.abs(Math.sin(phase)) * H * 0.016 : 0;
+
+    ctx.fillStyle = outfit.outerColor;
+    ctx.beginPath();
+    ctx.moveTo(shoulderX - chestBack, shoulderY - H * 0.012);
+    // Collar slope across shoulder
+    ctx.quadraticCurveTo(shoulderX, shoulderY - H * 0.026, shoulderX + chestFront * 0.78, shoulderY + H * 0.008);
+    // Front edge (slightly open V for cardigan/trench/bomber so inner top shows!)
+    const frontCut = isBoy
+      ? outfit.topStyle === "trench" ? 0.62 : 0.78
+      : outfit.topStyle === "cardigan" ? 0.72 : 0.88;
+    ctx.quadraticCurveTo(waistX + waistFront * 1.04, waistY, waistX + waistFront * frontCut, hemY);
+    // Hemline sweeping to back
+    ctx.lineTo(waistX - waistBack * 1.12 + coatSway, hemY + (outfit.topStyle === "trench" ? H * 0.01 : 0));
+    // Back contour up to shoulder
+    ctx.quadraticCurveTo(waistX - waistBack * 1.12, waistY, shoulderX - chestBack, shoulderY - H * 0.012);
+    ctx.closePath();
+    ctx.fill();
+
+    // Structured lapel / collar detail
+    if (isBoy && (outfit.topStyle === "trench" || outfit.topStyle === "bomber")) {
+      ctx.fillStyle = outfit.outerHighlight;
+      ctx.beginPath();
+      ctx.moveTo(shoulderX + chestFront * 0.32, shoulderY - H * 0.014);
+      ctx.lineTo(shoulderX + chestFront * 0.85, shoulderY + H * 0.036);
+      ctx.lineTo(shoulderX + chestFront * 0.48, shoulderY + H * 0.072);
+      ctx.lineTo(shoulderX + chestFront * 0.14, shoulderY + H * 0.012);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Varsity jacket contrast ribbed hem & collar stripe
+    if (isBoy && outfit.topStyle === "varsity") {
+      ctx.fillStyle = outfit.sleeveColor;
+      ctx.fillRect(waistX - waistBack * 1.08, hemY - H * 0.014, (waistBack + waistFront) * 0.96, H * 0.014);
+    }
+
+    // Girl cardigan pearl buttons / tweed gold buttons & hem trim
+    if (!isBoy && (outfit.topStyle === "cardigan" || outfit.topStyle === "tweed")) {
+      ctx.fillStyle = outfit.buttonColor;
+      const btnCount = 3;
+      for (let i = 0; i < btnCount; i++) {
+        const t = 0.25 + i * 0.26;
+        const bx = shoulderX + chestFront * 0.68 * (1 - t * 0.12);
+        const by = shoulderY + (hemY - shoulderY) * t;
+        ctx.beginPath();
+        ctx.arc(bx, by, H * 0.0058, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (outfit.topStyle === "tweed") {
+        // Contrast dark trim along hem & pocket
+        ctx.strokeStyle = outfit.innerColor;
+        ctx.lineWidth = Math.max(1.3, H * 0.006);
+        ctx.beginPath();
+        ctx.moveTo(waistX - waistBack * 1.05, hemY - 1);
+        ctx.lineTo(waistX + waistFront * 0.86, hemY - 1);
+        ctx.stroke();
+      }
+    }
+
+    // Subtle fabric shading on back side of torso
+    ctx.fillStyle = "rgba(10, 12, 20, 0.16)";
+    ctx.beginPath();
+    ctx.moveTo(shoulderX - chestBack, shoulderY - H * 0.012);
+    ctx.quadraticCurveTo(waistX - waistBack * 1.12, waistY, waistX - waistBack * 1.12 + coatSway, hemY);
+    ctx.lineTo(waistX - waistBack * 0.52 + coatSway * 0.5, hemY);
+    ctx.quadraticCurveTo(waistX - waistBack * 0.52, waistY, shoulderX - chestBack * 0.5, shoulderY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crossbody bag / mini shoulder bag accessory!
+    if (accessories.bag) {
+      drawCrossbodyBag(ctx, skel, outfit);
+    }
+
+    // Dynamic golden rim-light along top of shoulder & chest when under streetlamp
+    if (rimBoost > 0.06) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 224, 160, ${(rimBoost * 0.45).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.4, H * 0.0065);
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(shoulderX - chestBack * 0.5, shoulderY - H * 0.016);
+      ctx.quadraticCurveTo(shoulderX + chestFront * 0.2, shoulderY - H * 0.022, shoulderX + chestFront * 0.72, shoulderY + H * 0.012);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawCrossbodyBag(ctx, skel, outfit) {
+    const { H, isBoy, shoulderX, shoulderY, hipX, hipY, phase } = skel;
+    const bagSway = Math.sin(phase) * (H * 0.008);
+
+    // Diagonal strap across torso
+    ctx.save();
+    ctx.strokeStyle = outfit.bagStrap;
+    ctx.lineWidth = Math.max(1.8, H * (isBoy ? 0.012 : 0.0075));
+    ctx.beginPath();
+    ctx.moveTo(shoulderX + H * 0.02, shoulderY - H * 0.012);
+    ctx.quadraticCurveTo(shoulderX - H * 0.015, (shoulderY + hipY) * 0.5, hipX - H * 0.042 + bagSway, hipY - H * 0.02);
+    ctx.stroke();
+
+    // Structured bag body resting cleanly on hip
+    const bw = H * (isBoy ? 0.072 : 0.056);
+    const bh = H * (isBoy ? 0.078 : 0.048);
+    const bx = hipX - H * 0.052 - bw * 0.4 + bagSway;
+    const by = hipY - bh * 0.45;
+
+    ctx.fillStyle = outfit.bagColor;
+    ctx.shadowColor = "rgba(0, 0, 0, 0.25)";
+    ctx.shadowBlur = 4;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, bh, H * 0.01);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // Flap stitch & tiny clasp
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.14)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(bx + 2, by + bh * 0.36);
+    ctx.lineTo(bx + bw - 2, by + bh * 0.36);
+    ctx.stroke();
+
+    ctx.fillStyle = "#e2c37c";
+    ctx.beginPath();
+    ctx.arc(bx + bw * 0.52, by + bh * 0.38, H * 0.005, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Sculpted Anime/Editorial Side-Profile Head, Handsome/Pretty Face, Blinking Eye, Flowing Hair & Accessories
+  function drawHeadAndHair(ctx, skel, config, rimBoost, timeSec) {
+    const {
+      H,
+      isBoy,
+      shoulderX,
+      shoulderY,
+      headCenterX: cx,
+      headCenterY: cy,
+      headH,
+      headW,
+      phase
+    } = skel;
+    const { hairColor, hairStyle, outfit, accessories } = config;
+    const hairBounce = Math.sin(phase * 2 - 0.6) * (H * 0.006);
+
+    const skinBase = isBoy ? "#f5d7c1" : "#fde3d4";
+    const skinShadow = isBoy ? "#dfb69c" : "#e8c0aa";
+
+    // 1. Back hair mass (drawn BEHIND neck & face!)
+    if (!isBoy) {
+      drawGirlBackHair(ctx, skel, hairColor, hairStyle, outfit, accessories, hairBounce, timeSec);
+    } else {
+      drawBoyBackHair(ctx, skel, hairColor, hairStyle, hairBounce);
+    }
+
+    // 2. Graceful sculpted neck with soft jaw shadow
+    const neckW = headW * (isBoy ? 0.36 : 0.29);
+    ctx.fillStyle = skinBase;
+    ctx.beginPath();
+    ctx.moveTo(cx - neckW * 0.65, cy + headH * 0.28);
+    ctx.lineTo(cx + neckW * 0.42, cy + headH * 0.32);
+    ctx.lineTo(shoulderX + neckW * 0.45, shoulderY + H * 0.008);
+    ctx.lineTo(shoulderX - neckW * 0.72, shoulderY + H * 0.008);
+    ctx.closePath();
+    ctx.fill();
+
+    // Soft cast shadow under chin onto neck
+    ctx.fillStyle = skinShadow;
+    ctx.beginPath();
+    ctx.moveTo(cx - neckW * 0.52, cy + headH * 0.34);
+    ctx.lineTo(cx + neckW * 0.42, cy + headH * 0.32);
+    ctx.lineTo(cx + neckW * 0.38, cy + headH * 0.47);
+    ctx.quadraticCurveTo(cx - neckW * 0.1, cy + headH * 0.45, cx - neckW * 0.55, cy + headH * 0.52);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3. Sculpted Side-Profile Head & Facial Contour (facing right +X)
+    const rX = headW * 0.5;
+    const rY = headH * 0.5;
+
+    ctx.fillStyle = skinBase;
+    ctx.beginPath();
+    // Start at top-back of skull
+    ctx.moveTo(cx - rX * 0.1, cy - rY * 1.02);
+    // Forehead curve down to brow bridge
+    ctx.bezierCurveTo(
+      cx + rX * 0.78, cy - rY * 0.98,
+      cx + rX * 0.94, cy - rY * 0.48,
+      cx + rX * 0.92, cy - rY * 0.12
+    );
+    // Refined nose bridge & tip
+    if (isBoy) {
+      // Clean straight handsome anime nose bridge (refined tip)
+      ctx.lineTo(cx + rX * 1.11, cy + rY * 0.15);
+      ctx.quadraticCurveTo(cx + rX * 1.12, cy + rY * 0.22, cx + rX * 0.94, cy + rY * 0.25);
+    } else {
+      // Soft delicate petite nose
+      ctx.quadraticCurveTo(cx + rX * 0.98, cy + rY * 0.04, cx + rX * 1.07, cy + rY * 0.16);
+      ctx.quadraticCurveTo(cx + rX * 1.07, cy + rY * 0.23, cx + rX * 0.92, cy + rY * 0.25);
+    }
+    // Upper lip & subtle smile
+    ctx.lineTo(cx + rX * 0.97, cy + rY * 0.34);
+    ctx.quadraticCurveTo(cx + rX * 0.90, cy + rY * 0.41, cx + rX * 0.94, cy + rY * 0.47);
+    // Chin & clean jawline
+    ctx.quadraticCurveTo(cx + rX * 0.93, cy + rY * 0.70, cx + rX * 0.72, cy + rY * 0.76);
+    // Jaw sweeping cleanly back toward ear
+    ctx.quadraticCurveTo(cx + rX * 0.22, cy + rY * 0.78, cx - rX * 0.14, cy + rY * 0.46);
+    // Back of head curving smoothly up to crown
+    ctx.bezierCurveTo(
+      cx - rX * 0.95, cy + rY * 0.36,
+      cx - rX * 1.02, cy - rY * 0.92,
+      cx - rX * 0.1, cy - rY * 1.02
+    );
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle facial shading & warm cheek blush
+    if (!isBoy) {
+      const blushGrad = ctx.createRadialGradient(
+        cx + rX * 0.56, cy + rY * 0.24, 0,
+        cx + rX * 0.56, cy + rY * 0.24, rX * 0.34
+      );
+      blushGrad.addColorStop(0, "rgba(246, 134, 158, 0.36)");
+      blushGrad.addColorStop(1, "rgba(246, 134, 158, 0)");
+      ctx.fillStyle = blushGrad;
+      ctx.beginPath();
+      ctx.arc(cx + rX * 0.56, cy + rY * 0.24, rX * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Delicate rosy lip tint
+      ctx.strokeStyle = "rgba(222, 114, 132, 0.72)";
+      ctx.lineWidth = Math.max(1.1, H * 0.0045);
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(cx + rX * 0.80, cy + rY * 0.40);
+      ctx.quadraticCurveTo(cx + rX * 0.89, cy + rY * 0.42, cx + rX * 0.95, cy + rY * 0.39);
+      ctx.stroke();
+    } else {
+      // Clean subtle confident smile line
+      ctx.strokeStyle = "rgba(160, 108, 92, 0.62)";
+      ctx.lineWidth = Math.max(1.0, H * 0.004);
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(cx + rX * 0.76, cy + rY * 0.41);
+      ctx.quadraticCurveTo(cx + rX * 0.86, cy + rY * 0.42, cx + rX * 0.94, cy + rY * 0.39);
+      ctx.stroke();
+    }
+
+    // Subtle jaw contour line for crisp anime polish
+    ctx.strokeStyle = skinShadow;
+    ctx.lineWidth = Math.max(0.9, H * 0.0038);
+    ctx.beginPath();
+    ctx.moveTo(cx + rX * 0.72, cy + rY * 0.75);
+    ctx.quadraticCurveTo(cx + rX * 0.24, cy + rY * 0.76, cx - rX * 0.06, cy + rY * 0.50);
+    ctx.stroke();
+
+    // 4. Refined Side-Profile Eye & Eyebrow (with natural blinking!)
+    const blink = getBlinkAmount(timeSec, isBoy ? 0.8 : 2.5);
+    drawProfileEye(ctx, cx + rX * 0.62, cy - rY * 0.02, headH, isBoy, hairColor.shadow, blink);
+
+    // 5. Ear & subtle jewelry
+    const earX = cx - rX * 0.08;
+    const earY = cy + rY * 0.16;
+    ctx.fillStyle = skinBase;
+    ctx.beginPath();
+    ctx.ellipse(earX, earY, rX * 0.15, rY * 0.22, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = skinShadow;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.arc(earX, earY + rY * 0.02, rX * 0.08, -1.2, 1.4);
+    ctx.stroke();
+
+    if (!isBoy) {
+      // Dainty pearl earring
+      ctx.fillStyle = "#fff9f5";
+      ctx.beginPath();
+      ctx.arc(earX + rX * 0.02, earY + rY * 0.22, Math.max(1.5, H * 0.0065), 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Subtle silver ear stud
+      ctx.fillStyle = "#e3e8f0";
+      ctx.beginPath();
+      ctx.arc(earX + rX * 0.02, earY + rY * 0.16, Math.max(1.1, H * 0.0042), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 6. Optional Stylish Glasses (thin gold/dark metal rim in profile)
+    if (accessories.glasses) {
+      ctx.save();
+      ctx.strokeStyle = isBoy ? "#cfd6e3" : "#e5c687";
+      ctx.lineWidth = Math.max(1.1, H * 0.0046);
+      // Temple arm back to ear
+      ctx.beginPath();
+      ctx.moveTo(earX - rX * 0.04, earY - rY * 0.08);
+      ctx.lineTo(cx + rX * 0.66, cy - rY * 0.04);
+      ctx.stroke();
+      // Profile lens oval
+      ctx.fillStyle = "rgba(215, 232, 255, 0.18)";
+      ctx.beginPath();
+      ctx.ellipse(cx + rX * 0.80, cy - rY * 0.01, rX * 0.16, rY * 0.17, 0.08, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 7. Front Hair Layer (Crown volume, stylish bangs, side locks & silk highlight)
+    if (isBoy) {
+      drawBoyFrontHair(ctx, skel, hairColor, hairStyle, hairBounce, rimBoost);
+      if (accessories.cap) {
+        drawBaseballCap(ctx, skel, outfit, rimBoost);
+      }
+    } else {
+      drawGirlFrontHair(ctx, skel, hairColor, hairStyle, hairBounce, rimBoost);
+    }
+  }
+
+  function drawProfileEye(ctx, ex, ey, headH, isBoy, lashCol, blink) {
+    const eyeW = headH * (isBoy ? 0.13 : 0.155);
+    const eyeH = headH * (isBoy ? 0.105 : 0.145) * (1 - blink * 0.92);
+
+    ctx.save();
+    // Eyebrow
+    ctx.strokeStyle = lashCol;
+    ctx.lineWidth = Math.max(1.2, headH * (isBoy ? 0.046 : 0.032));
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    if (isBoy) {
+      ctx.moveTo(ex - eyeW * 0.72, ey - headH * 0.145);
+      ctx.quadraticCurveTo(ex + eyeW * 0.1, ey - headH * 0.168, ex + eyeW * 0.85, ey - headH * 0.135);
+    } else {
+      ctx.moveTo(ex - eyeW * 0.65, ey - headH * 0.16);
+      ctx.quadraticCurveTo(ex + eyeW * 0.12, ey - headH * 0.195, ex + eyeW * 0.78, ey - headH * 0.145);
+    }
+    ctx.stroke();
+
+    if (blink > 0.72) {
+      // Graceful closed blinking lash arc
+      ctx.strokeStyle = "#1b1822";
+      ctx.lineWidth = Math.max(1.3, headH * 0.042);
+      ctx.beginPath();
+      ctx.moveTo(ex - eyeW * 0.55, ey + headH * 0.01);
+      ctx.quadraticCurveTo(ex + eyeW * 0.1, ey + headH * 0.045, ex + eyeW * 0.65, ey + headH * 0.01);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    // Crisp sclera
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.ellipse(ex + eyeW * 0.05, ey, eyeW * 0.58, eyeH * 0.54, -0.05, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Expressive dark iris positioned forward in profile gaze
+    ctx.fillStyle = isBoy ? "#232533" : "#2f2430";
+    ctx.beginPath();
+    ctx.ellipse(ex + eyeW * 0.22, ey + eyeH * 0.02, eyeW * 0.34, eyeH * 0.48, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle warm iris glow in lower half (gives lively anime charm!)
+    ctx.fillStyle = isBoy ? "rgba(116, 138, 178, 0.45)" : "rgba(196, 132, 152, 0.48)";
+    ctx.beginPath();
+    ctx.ellipse(ex + eyeW * 0.24, ey + eyeH * 0.22, eyeW * 0.22, eyeH * 0.18, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Specular catchlight dot
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(ex + eyeW * 0.16, ey - eyeH * 0.16, Math.max(1.0, headH * 0.026), 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp upper eyelash line
+    ctx.strokeStyle = "#17141f";
+    ctx.lineWidth = Math.max(1.4, headH * (isBoy ? 0.046 : 0.052));
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(ex - eyeW * 0.58, ey - eyeH * 0.15);
+    ctx.quadraticCurveTo(ex + eyeW * 0.12, ey - eyeH * 0.72, ex + eyeW * 0.66, ey - eyeH * 0.25);
+    ctx.stroke();
+
+    // Delicate curled lash flick for girl
+    if (!isBoy) {
+      ctx.lineWidth = Math.max(1.0, headH * 0.032);
+      ctx.beginPath();
+      ctx.moveTo(ex - eyeW * 0.5, ey - eyeH * 0.18);
+      ctx.lineTo(ex - eyeW * 0.74, ey - eyeH * 0.42);
+      ctx.moveTo(ex + eyeW * 0.58, ey - eyeH * 0.28);
+      ctx.lineTo(ex + eyeW * 0.80, ey - eyeH * 0.46);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function drawBoyBackHair(ctx, skel, hairColor, hairStyle, bounce) {
+    const { headCenterX: cx, headCenterY: cy, headH, headW } = skel;
+    const rX = headW * 0.5;
+    const rY = headH * 0.5;
+
+    ctx.fillStyle = hairColor.shadow;
+    if (hairStyle === "wolf") {
+      // Feathered mullet/wolf nape strands
+      ctx.beginPath();
+      ctx.moveTo(cx - rX * 0.3, cy + rY * 0.25);
+      ctx.quadraticCurveTo(cx - rX * 1.1, cy + rY * 0.65, cx - rX * 1.05, cy + rY * 1.28 + bounce);
+      ctx.quadraticCurveTo(cx - rX * 0.65, cy + rY * 1.05, cx - rX * 0.55, cy + rY * 1.24 + bounce * 0.8);
+      ctx.quadraticCurveTo(cx - rX * 0.2, cy + rY * 0.9, cx - rX * 0.12, cy + rY * 0.55);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  function drawBoyFrontHair(ctx, skel, hairColor, hairStyle, bounce, rimBoost) {
+    const { headCenterX: cx, headCenterY: cy, headH, headW } = skel;
+    const rX = headW * 0.5;
+    const rY = headH * 0.5;
+
+    ctx.fillStyle = hairColor.base;
+    ctx.beginPath();
+    // Voluminous crown & back contour
+    ctx.moveTo(cx - rX * 0.25, cy + rY * 0.58);
+    ctx.quadraticCurveTo(cx - rX * 1.08, cy + rY * 0.48, cx - rX * 1.12, cy - rY * 0.18);
+    ctx.bezierCurveTo(
+      cx - rX * 1.12, cy - rY * 1.02,
+      cx - rX * 0.28, cy - rY * 1.24,
+      cx + rX * 0.42, cy - rY * 1.12
+    );
+
+    if (hairStyle === "sidepart") {
+      // Sleek romantic swept-back / 6-4 parting bangs
+      ctx.quadraticCurveTo(cx + rX * 1.05, cy - rY * 0.96, cx + rX * 1.08, cy - rY * 0.36 + bounce * 0.4);
+      ctx.quadraticCurveTo(cx + rX * 0.76, cy - rY * 0.55, cx + rX * 0.58, cy - rY * 0.22);
+      ctx.quadraticCurveTo(cx + rX * 0.35, cy - rY * 0.52, cx + rX * 0.08, cy + rY * 0.12);
+    } else if (hairStyle === "wolf") {
+      // Textured layered bangs + longer sideburns
+      ctx.quadraticCurveTo(cx + rX * 1.08, cy - rY * 0.88, cx + rX * 1.16, cy - rY * 0.16 + bounce * 0.6);
+      ctx.quadraticCurveTo(cx + rX * 0.86, cy - rY * 0.38, cx + rX * 0.66, cy - rY * 0.04 + bounce * 0.5);
+      ctx.quadraticCurveTo(cx + rX * 0.38, cy - rY * 0.24, cx + rX * 0.12, cy + rY * 0.35);
+    } else {
+      // Korean Comma bangs (classic handsome K-drama silhouette!)
+      ctx.quadraticCurveTo(cx + rX * 1.06, cy - rY * 0.92, cx + rX * 1.14, cy - rY * 0.18 + bounce * 0.5);
+      ctx.quadraticCurveTo(cx + rX * 0.94, cy - rY * 0.44, cx + rX * 0.72, cy - rY * 0.08 + bounce * 0.4);
+      ctx.quadraticCurveTo(cx + rX * 0.45, cy - rY * 0.42, cx + rX * 0.14, cy + rY * 0.18);
+    }
+
+    // Taper neatly behind the ear
+    ctx.quadraticCurveTo(cx - rX * 0.02, cy + rY * 0.02, cx - rX * 0.18, cy + rY * 0.06);
+    ctx.quadraticCurveTo(cx - rX * 0.26, cy + rY * 0.32, cx - rX * 0.25, cy + rY * 0.58);
+    ctx.closePath();
+    ctx.fill();
+
+    // Hair highlight gloss arc
+    ctx.strokeStyle = hairColor.highlight;
+    ctx.lineWidth = Math.max(1.5, headH * 0.06);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx - rX * 0.58, cy - rY * 0.66);
+    ctx.quadraticCurveTo(cx - rX * 0.05, cy - rY * 0.92, cx + rX * 0.54, cy - rY * 0.76);
+    ctx.stroke();
+
+    // Warm golden streetlamp rim-light on crown & bangs
+    if (rimBoost > 0.06) {
+      ctx.strokeStyle = `rgba(255, 224, 162, ${(rimBoost * 0.5).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.3, headH * 0.048);
+      ctx.beginPath();
+      ctx.moveTo(cx - rX * 0.35, cy - rY * 1.12);
+      ctx.quadraticCurveTo(cx + rX * 0.35, cy - rY * 1.18, cx + rX * 0.95, cy - rY * 0.65);
+      ctx.stroke();
+    }
+  }
+
+  function drawBaseballCap(ctx, skel, outfit, rimBoost) {
+    const { headCenterX: cx, headCenterY: cy, headH, headW } = skel;
+    const rX = headW * 0.5;
+    const rY = headH * 0.5;
+
+    // Structured dome
+    ctx.fillStyle = outfit.capColor;
+    ctx.beginPath();
+    ctx.moveTo(cx - rX * 1.06, cy - rY * 0.24);
+    ctx.bezierCurveTo(
+      cx - rX * 1.04, cy - rY * 1.18,
+      cx + rX * 0.75, cy - rY * 1.32,
+      cx + rX * 0.94, cy - rY * 0.44
+    );
+    ctx.closePath();
+    ctx.fill();
+
+    // Top button
+    ctx.fillStyle = outfit.capBrim;
+    ctx.beginPath();
+    ctx.arc(cx - rX * 0.06, cy - rY * 1.18, rX * 0.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Curved forward visor brim
+    ctx.fillStyle = outfit.capBrim;
+    ctx.beginPath();
+    ctx.moveTo(cx + rX * 0.35, cy - rY * 0.48);
+    ctx.quadraticCurveTo(cx + rX * 1.35, cy - rY * 0.62, cx + rX * 1.62, cy - rY * 0.36);
+    ctx.quadraticCurveTo(cx + rX * 1.18, cy - rY * 0.36, cx + rX * 0.45, cy - rY * 0.34);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle panel seam line
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.16)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx - rX * 0.06, cy - rY * 1.14);
+    ctx.quadraticCurveTo(cx + rX * 0.32, cy - rY * 0.8, cx + rX * 0.34, cy - rY * 0.44);
+    ctx.stroke();
+
+    if (rimBoost > 0.06) {
+      ctx.strokeStyle = `rgba(255, 226, 168, ${(rimBoost * 0.52).toFixed(3)})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(cx - rX * 0.65, cy - rY * 1.0);
+      ctx.quadraticCurveTo(cx + rX * 0.25, cy - rY * 1.24, cx + rX * 0.92, cy - rY * 0.54);
+      ctx.stroke();
+    }
+  }
+
+  function drawGirlBackHair(ctx, skel, hairColor, hairStyle, outfit, accessories, bounce, timeSec) {
+    const { H, headCenterX: cx, headCenterY: cy, headH, headW, phase } = skel;
+    const rX = headW * 0.5;
+    const rY = headH * 0.5;
+    const wave = Math.sin(phase - 0.8) * (H * 0.016) + Math.sin(timeSec * 2.1) * (H * 0.005);
+
+    if (hairStyle === "high-bun") {
+      // Chic voluminous high bun at upper-back crown
+      const bunX = cx - rX * 0.86;
+      const bunY = cy - rY * 0.76 + bounce * 0.6;
+
+      ctx.fillStyle = hairColor.shadow;
+      ctx.beginPath();
+      ctx.ellipse(bunX - rX * 0.05, bunY + rY * 0.04, rX * 0.48, rY * 0.44, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = hairColor.base;
+      ctx.beginPath();
+      ctx.ellipse(bunX, bunY, rX * 0.46, rY * 0.41, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Bun silk highlight
+      ctx.strokeStyle = hairColor.highlight;
+      ctx.lineWidth = Math.max(1.3, headH * 0.048);
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(bunX + rX * 0.05, bunY - rY * 0.04, rX * 0.26, -2.5, -0.8);
+      ctx.stroke();
+
+      // Delicate flowing ribbon bow & trailing tails!
+      if (accessories.ribbon) {
+        drawHairRibbon(ctx, bunX + rX * 0.16, bunY + rY * 0.26, H, outfit.ribbonColor, wave);
+      }
+
+      // Soft loose nape tendrils
+      ctx.fillStyle = hairColor.shadow;
+      ctx.beginPath();
+      ctx.moveTo(cx - rX * 0.48, cy + rY * 0.42);
+      ctx.quadraticCurveTo(cx - rX * 0.82, cy + rY * 0.78, cx - rX * 0.72 + wave * 0.3, cy + rY * 1.12);
+      ctx.quadraticCurveTo(cx - rX * 0.48, cy + rY * 0.82, cx - rX * 0.34, cy + rY * 0.5);
+      ctx.closePath();
+      ctx.fill();
+    } else if (hairStyle === "long-wave") {
+      // Luxurious long flowing wavy hair streaming down past shoulders
+      const hairLen = H * 0.29;
+      ctx.fillStyle = hairColor.shadow;
+      ctx.beginPath();
+      ctx.moveTo(cx - rX * 0.35, cy - rY * 0.65);
+      ctx.bezierCurveTo(
+        cx - rX * 1.45, cy - rY * 0.15,
+        cx - rX * 1.48 + wave * 0.6, cy + hairLen * 0.52,
+        cx - rX * 1.25 + wave, cy + hairLen
+      );
+      ctx.quadraticCurveTo(cx - rX * 0.65 + wave * 0.7, cy + hairLen * 0.92, cx - rX * 0.35 + wave * 0.5, cy + hairLen * 1.03);
+      ctx.quadraticCurveTo(cx - rX * 0.08 + wave * 0.2, cy + hairLen * 0.58, cx + rX * 0.05, cy + rY * 0.45);
+      ctx.closePath();
+      ctx.fill();
+
+      // Main mid-tone flowing wave lock
+      ctx.fillStyle = hairColor.base;
+      ctx.beginPath();
+      ctx.moveTo(cx - rX * 0.4, cy - rY * 0.55);
+      ctx.bezierCurveTo(
+        cx - rX * 1.32, cy,
+        cx - rX * 1.32 + wave * 0.5, cy + hairLen * 0.52,
+        cx - rX * 1.05 + wave * 0.9, cy + hairLen * 0.94
+      );
+      ctx.quadraticCurveTo(cx - rX * 0.52 + wave * 0.5, cy + hairLen * 0.84, cx - rX * 0.2, cy + rY * 0.52);
+      ctx.closePath();
+      ctx.fill();
+
+      if (accessories.ribbon) {
+        drawHairRibbon(ctx, cx - rX * 0.85, cy - rY * 0.2, H, outfit.ribbonColor, wave);
+      }
+    } else {
+      // Half-up flowing waves + dainty bow at mid-back
+      const hairLen = H * 0.23;
+      ctx.fillStyle = hairColor.shadow;
+      ctx.beginPath();
+      ctx.moveTo(cx - rX * 0.35, cy - rY * 0.5);
+      ctx.bezierCurveTo(
+        cx - rX * 1.35, cy + rY * 0.1,
+        cx - rX * 1.38 + wave * 0.6, cy + hairLen * 0.58,
+        cx - rX * 1.1 + wave, cy + hairLen
+      );
+      ctx.quadraticCurveTo(cx - rX * 0.45 + wave * 0.5, cy + hairLen * 0.9, cx - rX * 0.12, cy + rY * 0.46);
+      ctx.closePath();
+      ctx.fill();
+
+      // Half-up ponytail sweep
+      ctx.fillStyle = hairColor.base;
+      ctx.beginPath();
+      ctx.moveTo(cx - rX * 0.86, cy - rY * 0.3);
+      ctx.bezierCurveTo(
+        cx - rX * 1.55, cy - rY * 0.05,
+        cx - rX * 1.58 + wave * 0.8, cy + hairLen * 0.48,
+        cx - rX * 1.25 + wave * 1.15, cy + hairLen * 0.78
+      );
+      ctx.quadraticCurveTo(cx - rX * 0.92 + wave * 0.5, cy + hairLen * 0.42, cx - rX * 0.78, cy - rY * 0.08);
+      ctx.closePath();
+      ctx.fill();
+
+      if (accessories.ribbon) {
+        drawHairRibbon(ctx, cx - rX * 0.88, cy - rY * 0.22, H, outfit.ribbonColor, wave);
+      }
+    }
+  }
+
+  function drawHairRibbon(ctx, rx, ry, H, color, wave) {
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.fillStyle = color;
+
+    // Two fluttering ribbon tails
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-H * 0.025 + wave * 0.3, H * 0.032, -H * 0.036 + wave * 0.7, H * 0.068);
+    ctx.lineTo(-H * 0.022 + wave * 0.65, H * 0.062);
+    ctx.quadraticCurveTo(-H * 0.012 + wave * 0.25, H * 0.03, 0, H * 0.005);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-H * 0.006 + wave * 0.2, H * 0.036, -H * 0.014 + wave * 0.55, H * 0.072);
+    ctx.lineTo(H * 0.002 + wave * 0.5, H * 0.066);
+    ctx.quadraticCurveTo(H * 0.005 + wave * 0.2, H * 0.03, H * 0.004, H * 0.004);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cute twin bow loops
+    ctx.beginPath();
+    ctx.ellipse(-H * 0.016, -H * 0.006, H * 0.017, H * 0.0095, -0.45, 0, Math.PI * 2);
+    ctx.ellipse(H * 0.012, H * 0.004, H * 0.016, H * 0.009, 0.35, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Center knot
+    ctx.fillStyle = darkenHex(color, 0.88);
+    ctx.beginPath();
+    ctx.arc(0, 0, H * 0.0065, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawGirlFrontHair(ctx, skel, hairColor, hairStyle, bounce, rimBoost) {
+    const { headCenterX: cx, headCenterY: cy, headH, headW } = skel;
+    const rX = headW * 0.5;
+    const rY = headH * 0.5;
+
+    ctx.fillStyle = hairColor.base;
+    ctx.beginPath();
+    // Smooth silky hair cap from nape around crown to soft wispy bangs
+    ctx.moveTo(cx - rX * 0.22, cy + rY * 0.48);
+    ctx.quadraticCurveTo(cx - rX * 1.06, cy + rY * 0.36, cx - rX * 1.08, cy - rY * 0.22);
+    ctx.bezierCurveTo(
+      cx - rX * 1.08, cy - rY * 1.02,
+      cx - rX * 0.18, cy - rY * 1.18,
+      cx + rX * 0.45, cy - rY * 1.06
+    );
+    // Airy wispy bangs framing forehead
+    ctx.quadraticCurveTo(cx + rX * 1.04, cy - rY * 0.86, cx + rX * 1.08, cy - rY * 0.24 + bounce * 0.5);
+    ctx.quadraticCurveTo(cx + rX * 0.88, cy - rY * 0.48, cx + rX * 0.66, cy - rY * 0.16 + bounce * 0.4);
+    ctx.quadraticCurveTo(cx + rX * 0.48, cy - rY * 0.56, cx + rX * 0.28, cy - rY * 0.12);
+    // Tucked smoothly behind ear, leaving delicate face-framing side lock
+    ctx.quadraticCurveTo(cx + rX * 0.05, cy - rY * 0.32, cx - rX * 0.1, cy - rY * 0.06);
+    ctx.quadraticCurveTo(cx - rX * 0.24, cy + rY * 0.22, cx - rX * 0.22, cy + rY * 0.48);
+    ctx.closePath();
+    ctx.fill();
+
+    // Delicate cheek-framing side tendril (hime lock) gently swaying!
+    ctx.fillStyle = hairColor.base;
+    ctx.beginPath();
+    ctx.moveTo(cx + rX * 0.25, cy - rY * 0.28);
+    ctx.quadraticCurveTo(cx + rX * 0.32, cy + rY * 0.32, cx + rX * 0.14 + bounce * 0.8, cy + rY * 0.88);
+    ctx.quadraticCurveTo(cx + rX * 0.02 + bounce * 0.4, cy + rY * 0.38, cx + rX * 0.06, cy - rY * 0.16);
+    ctx.closePath();
+    ctx.fill();
+
+    // Silky curved hair gloss band
+    ctx.strokeStyle = hairColor.highlight;
+    ctx.lineWidth = Math.max(1.5, headH * 0.058);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx - rX * 0.55, cy - rY * 0.62);
+    ctx.quadraticCurveTo(cx - rX * 0.02, cy - rY * 0.88, cx + rX * 0.48, cy - rY * 0.72);
+    ctx.stroke();
+
+    // Warm golden rim-light along crown & forehead bangs
+    if (rimBoost > 0.06) {
+      ctx.strokeStyle = `rgba(255, 226, 172, ${(rimBoost * 0.55).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.3, headH * 0.046);
+      ctx.beginPath();
+      ctx.moveTo(cx - rX * 0.42, cy - rY * 1.06);
+      ctx.quadraticCurveTo(cx + rX * 0.32, cy - rY * 1.12, cx + rX * 0.92, cy - rY * 0.6);
+      ctx.stroke();
+    }
+  }
+
+  // Soft ground contact shadow beneath character
+  function drawContactShadow(ctx, skel) {
+    const spread = Math.abs(skel.legFront.ankleX - skel.legBack.ankleX);
+    const rx = skel.H * 0.115 + spread * 0.42;
+    const ry = Math.max(4.5, skel.H * 0.026);
+    const midX = (skel.legFront.ankleX + skel.legBack.ankleX) * 0.5;
+
+    const grad = ctx.createRadialGradient(midX, skel.groundY + 1, 2, midX, skel.groundY + 1, rx);
+    grad.addColorStop(0, "rgba(8, 6, 14, 0.54)");
+    grad.addColorStop(0.65, "rgba(8, 6, 14, 0.22)");
+    grad.addColorStop(1, "rgba(8, 6, 14, 0)");
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(midX, skel.groundY + 1, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Render full character from precomputed skeleton & style config
+  function drawCharacter(ctx, skel, config, rimBoost, timeSec) {
+    const { outfit, accessories } = config;
+    const isSkirtOrDress = !skel.isBoy && (outfit.bottomStyle === "pleated-skirt" || outfit.bottomStyle === "midi-dress");
+
+    ctx.save();
+    // 1. Soft sidewalk contact shadow
+    drawContactShadow(ctx, skel);
+
+    // 2. Back arm (if not clasped on top)
+    drawArm(ctx, skel, skel.armBack, outfit, true, 0);
+
+    // 3. Back leg
+    drawLeg(ctx, skel, skel.legBack, outfit, true);
+
+    // 4. Front leg
+    drawLeg(ctx, skel, skel.legFront, outfit, false);
+
+    // 5. Flowing skirt / midi dress drapes gracefully over legs
+    if (isSkirtOrDress) {
+      drawSkirtOrDressBottom(ctx, skel, outfit);
+    }
+
+    // 6. Tailored torso + accessories
+    drawTorso(ctx, skel, outfit, accessories, rimBoost);
+
+    // 7. Detailed head, face, blinking eye, layered hair & headwear
+    drawHeadAndHair(ctx, skel, config, rimBoost, timeSec);
+
+    // 8. Front arm
+    drawArm(ctx, skel, skel.armFront, outfit, false, rimBoost);
+
+    ctx.restore();
+  }
+
+  // Draw clasped hands highlight detail when couple is holding hands
+  function drawClaspedHands(ctx, clasp, H) {
+    ctx.save();
+    ctx.fillStyle = "#f9dbca";
+    ctx.beginPath();
+    ctx.ellipse(clasp.claspX, clasp.claspY, H * 0.022, H * 0.015, 0.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle interlocked fingers line
+    ctx.strokeStyle = "rgba(182, 128, 108, 0.55)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(clasp.claspX - H * 0.008, clasp.claspY - H * 0.004);
+    ctx.lineTo(clasp.claspX + H * 0.008, clasp.claspY + H * 0.005);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Helper to darken hex colors cleanly for 2.5D back-limb depth separation
+  function darkenHex(hex, factor) {
+    if (!hex || hex[0] !== "#" || hex.length !== 7) return hex;
+    const r = Math.round(parseInt(hex.slice(1, 3), 16) * factor);
+    const g = Math.round(parseInt(hex.slice(3, 5), 16) * factor);
+    const b = Math.round(parseInt(hex.slice(5, 7), 16) * factor);
+    return `rgb(${r}, ${g}, ${b})`;
+  }
+
+  return {
+    buildSkeleton,
+    applyHandHoldingIK,
+    drawCharacter,
+    drawClaspedHands
+  };
+})();
