@@ -338,41 +338,44 @@
       girlEarringsToggle.classList.toggle("active", state.girl.earrings);
     });
 
-    // Quick curated matching couple look ("Phối đồ đôi")
+    // Quick curated matching couple look ("Phối đồ đôi") — strictly preserves user's chosen hairstyle & hair color!
     matchComboBtn.addEventListener("click", () => {
       comboIndex = (comboIndex + 1) % PRESETS.coupleCombos.length;
       const combo = PRESETS.coupleCombos[comboIndex];
-      state.boy = Object.assign({}, state.boy, combo.boy);
-      state.girl = Object.assign({}, state.girl, combo.girl);
+      state.boy = Object.assign({}, state.boy, {
+        outfitId: combo.boy.outfitId,
+        bag: combo.boy.bag,
+        glasses: combo.boy.glasses,
+        scarf: combo.boy.scarf,
+        headphones: combo.boy.headphones
+      });
+      state.girl = Object.assign({}, state.girl, {
+        outfitId: combo.girl.outfitId,
+        bag: combo.girl.bag,
+        glasses: combo.girl.glasses,
+        scarf: combo.girl.scarf,
+        earrings: combo.girl.earrings
+      });
       syncAllControlsFromState();
     });
 
-    // Random tasteful mix-and-match ("Ngẫu nhiên")
+    // Random tasteful outfit mix-and-match ("Ngẫu nhiên") — strictly preserves user's chosen hairstyle & hair color!
     const pickRandom = (arr) => arr[Math.floor(Math.random() * arr.length)];
     randomStyleBtn.addEventListener("click", () => {
-      const boyHat = Math.random();
-      state.boy = {
+      state.boy = Object.assign({}, state.boy, {
         outfitId: pickRandom(PRESETS.boyOutfits).id,
-        hairStyleId: pickRandom(PRESETS.boyHairStyles).id,
-        hairColorId: pickRandom(PRESETS.hairColors).id,
-        cap: boyHat < 0.3,
-        beanie: boyHat >= 0.3 && boyHat < 0.55,
         bag: Math.random() < 0.55,
         glasses: Math.random() < 0.35,
         scarf: Math.random() < 0.35,
         headphones: Math.random() < 0.35
-      };
-      state.girl = {
+      });
+      state.girl = Object.assign({}, state.girl, {
         outfitId: pickRandom(PRESETS.girlOutfits).id,
-        hairStyleId: pickRandom(PRESETS.girlHairStyles).id,
-        hairColorId: pickRandom(PRESETS.hairColors).id,
-        ribbon: Math.random() < 0.65,
-        beret: Math.random() < 0.35,
         bag: Math.random() < 0.6,
         glasses: Math.random() < 0.25,
         scarf: Math.random() < 0.35,
         earrings: Math.random() < 0.75
-      };
+      });
       syncAllControlsFromState();
     });
 

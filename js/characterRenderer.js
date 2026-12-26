@@ -133,9 +133,9 @@ window.CoupleWalk.CharacterRenderer = (function () {
     const legFront = computeLegPose(hipX, hipY, groundY, soleH, thighLen, shinLen, phase, strideScale, H);
     const legBack = computeLegPose(hipX, hipY, groundY, soleH, thighLen, shinLen, phase + Math.PI, strideScale, H);
 
-    // Smooth subtle rhythmic lean + lagged micro head-bob for lifelike 60fps fluidity
-    const lean = 0.010 + (0.022 + Math.sin(phase * 2 - 0.35) * 0.008) * blend;
-    const headLagBob = Math.sin(phase * 2 - 0.55) * (H * 0.0028) * blend;
+    // Proud, upright, confident walking posture (zero forward hunch/slouch!)
+    const lean = Math.sin(phase * 2 - 0.35) * 0.004 * blend;
+    const headLagBob = Math.sin(phase * 2 - 0.55) * (H * 0.0024) * blend;
     const headH = H * (isBoy ? 0.132 : 0.140);
     const headW = headH * (isBoy ? 0.88 : 0.89);
     const neckLen = H * (isBoy ? 0.036 : 0.038);
@@ -150,8 +150,9 @@ window.CoupleWalk.CharacterRenderer = (function () {
     const waistX = hipX + Math.sin(lean) * (torsoSpanY * 0.36);
     const waistY = hipY - torsoSpanY * 0.36;
 
-    const headBaseX = shoulderX + H * (isBoy ? 0.010 : 0.011);
-    const headCenterX = headBaseX + H * 0.004;
+    // Keep head & neck aligned vertically right over the shoulders (no forward head poke!)
+    const headBaseX = shoulderX;
+    const headCenterX = shoulderX + H * 0.002;
 
     // Arm lengths proportional to exact torso & H
     const upperArmLen = H * (isBoy ? 0.168 : 0.160);
@@ -750,25 +751,25 @@ window.CoupleWalk.CharacterRenderer = (function () {
     if (isBoy) {
       const frontCut = outfit.topStyle === "trench" ? 0.62 : outfit.topStyle === "shirt" || outfit.topStyle === "hoodie" ? 0.92 : outfit.topStyle === "blazer" ? 0.74 : 0.78;
       ctx.quadraticCurveTo(waistX + waistFront * 1.04, waistY, waistX + waistFront * frontCut, hemY);
-      ctx.lineTo(waistX - waistBack * 1.06 + coatSway, hemY + (outfit.topStyle === "trench" ? H * 0.01 : 0));
+      ctx.lineTo(waistX - waistBack * 1.02 + coatSway, hemY + (outfit.topStyle === "trench" ? H * 0.01 : 0));
       ctx.bezierCurveTo(
-        waistX - waistBack * 1.08, waistY,
-        shoulderX - chestBack * 1.04, shoulderY + H * 0.025,
-        shoulderX - chestBack * 0.62, shoulderY - H * 0.016
+        waistX - waistBack * 0.96, waistY,
+        shoulderX - chestBack * 0.90, shoulderY + H * 0.02,
+        shoulderX - chestBack * 0.60, shoulderY - H * 0.016
       );
     } else {
-      // Fitted feminine cardigan / tweed / dress / sweater / blouse bodice
+      // Fitted feminine cardigan / tweed / dress / sweater / blouse bodice with straight upright back
       const frontCut = outfit.topStyle === "cardigan" ? 0.80 : outfit.topStyle === "sweater" ? 1.02 : 0.94;
       ctx.bezierCurveTo(
         shoulderX + chestFront * 1.08, bustY,
         waistX + waistFront * 1.08, waistY - H * 0.01,
         waistX + waistFront * frontCut, hemY
       );
-      ctx.lineTo(waistX - waistBack * 1.12, hemY);
+      ctx.lineTo(waistX - waistBack * 1.06, hemY);
       ctx.bezierCurveTo(
-        waistX - waistBack * 1.02, waistY,
-        shoulderX - chestBack * 1.04, shoulderY + H * 0.02,
-        shoulderX - chestBack * 0.62, shoulderY - H * 0.016
+        waistX - waistBack * 0.90, waistY,
+        shoulderX - chestBack * 0.88, shoulderY + H * 0.018,
+        shoulderX - chestBack * 0.60, shoulderY - H * 0.016
       );
     }
     ctx.closePath();
@@ -1012,24 +1013,24 @@ window.CoupleWalk.CharacterRenderer = (function () {
       drawBoyBackHair(ctx, skel, hairColor, hairStyle, hairBounce);
     }
 
-    // 2. Graceful sculpted neck extending solidly UP into head (zero gap between jaw & neck!)
-    const neckW = headW * (isBoy ? 0.36 : 0.30);
+    // 2. Straight upright sculpted neck aligned directly over shoulders (zero hunch or jaw gap!)
+    const neckW = headW * (isBoy ? 0.35 : 0.29);
     ctx.fillStyle = skinBase;
     ctx.beginPath();
-    ctx.moveTo(cx - neckW * 0.68, cy + headH * 0.08);
-    ctx.lineTo(cx + neckW * 0.56, cy + headH * 0.14);
+    ctx.moveTo(cx - neckW * 0.56, cy + headH * 0.08);
+    ctx.lineTo(cx + neckW * 0.50, cy + headH * 0.14);
     ctx.lineTo(shoulderX + neckW * 0.48, shoulderY + H * 0.012);
-    ctx.lineTo(shoulderX - neckW * 0.72, shoulderY + H * 0.012);
+    ctx.lineTo(shoulderX - neckW * 0.56, shoulderY + H * 0.012);
     ctx.closePath();
     ctx.fill();
 
     // Soft cast shadow tucked delicately right beneath chin onto neck
     ctx.fillStyle = skinShadow;
     ctx.beginPath();
-    ctx.moveTo(cx - neckW * 0.48, cy + headH * 0.24);
-    ctx.lineTo(cx + neckW * 0.48, cy + headH * 0.24);
-    ctx.lineTo(cx + neckW * 0.42, cy + headH * 0.44);
-    ctx.quadraticCurveTo(cx - neckW * 0.06, cy + headH * 0.42, cx - neckW * 0.50, cy + headH * 0.46);
+    ctx.moveTo(cx - neckW * 0.44, cy + headH * 0.24);
+    ctx.lineTo(cx + neckW * 0.46, cy + headH * 0.24);
+    ctx.lineTo(cx + neckW * 0.40, cy + headH * 0.44);
+    ctx.quadraticCurveTo(cx - neckW * 0.04, cy + headH * 0.42, cx - neckW * 0.46, cy + headH * 0.46);
     ctx.closePath();
     ctx.fill();
 
@@ -1078,51 +1079,89 @@ window.CoupleWalk.CharacterRenderer = (function () {
     ctx.closePath();
     ctx.fill();
 
-    // Subtle facial shading & warm cheek blush
+    // Crisp editorial anime front-profile linework (forehead -> nose -> lips -> chin -> jaw) for sharp clarity!
+    ctx.save();
+    ctx.strokeStyle = isBoy ? "rgba(136, 94, 80, 0.72)" : "rgba(176, 112, 102, 0.72)";
+    ctx.lineWidth = Math.max(0.95, H * 0.0042);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx + rX * 0.88, cy - rY * 0.34);
+    ctx.quadraticCurveTo(cx + rX * 0.94, cy - rY * 0.22, cx + rX * 0.92, cy - rY * 0.12);
+    if (isBoy) {
+      ctx.lineTo(cx + rX * 1.11, cy + rY * 0.15);
+      ctx.quadraticCurveTo(cx + rX * 1.12, cy + rY * 0.22, cx + rX * 0.94, cy + rY * 0.25);
+      ctx.lineTo(cx + rX * 0.97, cy + rY * 0.34);
+      ctx.quadraticCurveTo(cx + rX * 0.90, cy + rY * 0.41, cx + rX * 0.94, cy + rY * 0.47);
+      ctx.quadraticCurveTo(cx + rX * 0.93, cy + rY * 0.70, cx + rX * 0.72, cy + rY * 0.76);
+      ctx.quadraticCurveTo(cx + rX * 0.26, cy + rY * 0.77, cx - rX * 0.04, cy + rY * 0.52);
+    } else {
+      ctx.quadraticCurveTo(cx + rX * 0.95, cy + rY * 0.06, cx + rX * 1.05, cy + rY * 0.17);
+      ctx.quadraticCurveTo(cx + rX * 1.04, cy + rY * 0.23, cx + rX * 0.92, cy + rY * 0.26);
+      ctx.quadraticCurveTo(cx + rX * 0.96, cy + rY * 0.33, cx + rX * 0.90, cy + rY * 0.39);
+      ctx.quadraticCurveTo(cx + rX * 0.94, cy + rY * 0.45, cx + rX * 0.89, cy + rY * 0.50);
+      ctx.quadraticCurveTo(cx + rX * 0.85, cy + rY * 0.68, cx + rX * 0.62, cy + rY * 0.72);
+      ctx.quadraticCurveTo(cx + rX * 0.22, cy + rY * 0.72, cx - rX * 0.05, cy + rY * 0.48);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // Warm joyful cheek blush & happy smiling expression
     if (!isBoy) {
       const blushGrad = ctx.createRadialGradient(
-        cx + rX * 0.54, cy + rY * 0.25, 0,
-        cx + rX * 0.54, cy + rY * 0.25, rX * 0.38
+        cx + rX * 0.54, cy + rY * 0.23, 0,
+        cx + rX * 0.54, cy + rY * 0.23, rX * 0.40
       );
-      blushGrad.addColorStop(0, "rgba(248, 132, 160, 0.44)");
-      blushGrad.addColorStop(0.6, "rgba(248, 132, 160, 0.16)");
-      blushGrad.addColorStop(1, "rgba(248, 132, 160, 0)");
+      blushGrad.addColorStop(0, "rgba(250, 128, 158, 0.48)");
+      blushGrad.addColorStop(0.55, "rgba(250, 128, 158, 0.18)");
+      blushGrad.addColorStop(1, "rgba(250, 128, 158, 0)");
       ctx.fillStyle = blushGrad;
       ctx.beginPath();
-      ctx.arc(cx + rX * 0.54, cy + rY * 0.25, rX * 0.38, 0, Math.PI * 2);
+      ctx.arc(cx + rX * 0.54, cy + rY * 0.23, rX * 0.40, 0, Math.PI * 2);
       ctx.fill();
 
-      // Soft rosy lip tint & sweet smile
-      ctx.fillStyle = "rgba(232, 118, 140, 0.42)";
+      // Joyful rosy upturned smile with sweet lower lip highlight
+      ctx.fillStyle = "rgba(238, 114, 140, 0.48)";
       ctx.beginPath();
-      ctx.ellipse(cx + rX * 0.87, cy + rY * 0.40, rX * 0.08, rY * 0.055, -0.1, 0, Math.PI * 2);
+      ctx.ellipse(cx + rX * 0.85, cy + rY * 0.40, rX * 0.095, rY * 0.06, -0.15, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = "rgba(206, 98, 120, 0.78)";
-      ctx.lineWidth = Math.max(1.1, H * 0.0045);
+      ctx.strokeStyle = "rgba(196, 84, 110, 0.88)";
+      ctx.lineWidth = Math.max(1.2, H * 0.0048);
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(cx + rX * 0.77, cy + rY * 0.39);
-      ctx.quadraticCurveTo(cx + rX * 0.86, cy + rY * 0.42, cx + rX * 0.92, cy + rY * 0.38);
+      ctx.moveTo(cx + rX * 0.66, cy + rY * 0.35);
+      ctx.quadraticCurveTo(cx + rX * 0.81, cy + rY * 0.45, cx + rX * 0.93, cy + rY * 0.37);
+      ctx.stroke();
+
+      // Subtle cute upturned smile dimple stroke
+      ctx.strokeStyle = "rgba(218, 122, 136, 0.62)";
+      ctx.lineWidth = Math.max(0.8, H * 0.003);
+      ctx.beginPath();
+      ctx.arc(cx + rX * 0.63, cy + rY * 0.33, rX * 0.05, 0.2, 1.5);
       ctx.stroke();
     } else {
-      // Clean subtle confident smile line
-      ctx.strokeStyle = "rgba(160, 108, 92, 0.62)";
-      ctx.lineWidth = Math.max(1.0, H * 0.004);
+      // Subtle warm healthy cheek tint for boy
+      const boyBlush = ctx.createRadialGradient(
+        cx + rX * 0.52, cy + rY * 0.24, 0,
+        cx + rX * 0.52, cy + rY * 0.24, rX * 0.30
+      );
+      boyBlush.addColorStop(0, "rgba(228, 140, 126, 0.20)");
+      boyBlush.addColorStop(1, "rgba(228, 140, 126, 0)");
+      ctx.fillStyle = boyBlush;
+      ctx.beginPath();
+      ctx.arc(cx + rX * 0.52, cy + rY * 0.24, rX * 0.30, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Warm confident happy smile curve
+      ctx.strokeStyle = "rgba(148, 92, 78, 0.82)";
+      ctx.lineWidth = Math.max(1.15, H * 0.0046);
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(cx + rX * 0.76, cy + rY * 0.41);
-      ctx.quadraticCurveTo(cx + rX * 0.86, cy + rY * 0.42, cx + rX * 0.94, cy + rY * 0.39);
+      ctx.moveTo(cx + rX * 0.66, cy + rY * 0.36);
+      ctx.quadraticCurveTo(cx + rX * 0.82, cy + rY * 0.45, cx + rX * 0.94, cy + rY * 0.38);
       ctx.stroke();
     }
-
-    // Subtle soft jaw contour line (never harsh dark slit under chin!)
-    ctx.strokeStyle = isBoy ? skinShadow : "rgba(214, 166, 146, 0.45)";
-    ctx.lineWidth = Math.max(0.85, H * 0.0032);
-    ctx.beginPath();
-    ctx.moveTo(cx + rX * 0.62, cy + rY * 0.72);
-    ctx.quadraticCurveTo(cx + rX * 0.22, cy + rY * 0.73, cx - rX * 0.06, cy + rY * 0.48);
-    ctx.stroke();
 
     // 4. Refined Side-Profile Eye & Eyebrow (with natural blinking!)
     const blink = getBlinkAmount(timeSec, isBoy ? 0.8 : 2.5);
@@ -1276,22 +1315,31 @@ window.CoupleWalk.CharacterRenderer = (function () {
     }
 
     // Crisp upper eyelash line
-    ctx.strokeStyle = "#1a1420";
-    ctx.lineWidth = Math.max(1.4, headH * (isBoy ? 0.045 : 0.050));
+    ctx.strokeStyle = "#16111c";
+    ctx.lineWidth = Math.max(1.5, headH * (isBoy ? 0.048 : 0.055));
     ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(ex - eyeW * 0.58, ey - eyeH * 0.12);
-    ctx.quadraticCurveTo(ex + eyeW * 0.12, ey - eyeH * 0.72, ex + eyeW * 0.64, ey - eyeH * 0.22);
+    ctx.moveTo(ex - eyeW * 0.60, ey - eyeH * 0.08);
+    ctx.quadraticCurveTo(ex + eyeW * 0.12, ey - eyeH * 0.76, ex + eyeW * 0.66, ey - eyeH * 0.18);
+    ctx.stroke();
+
+    // Gentle happy smiling lower-lid rim ("mắt cười" warm sparkle!)
+    ctx.strokeStyle = isBoy ? "rgba(92, 68, 66, 0.45)" : "rgba(138, 86, 94, 0.52)";
+    ctx.lineWidth = Math.max(0.85, headH * 0.020);
+    ctx.beginPath();
+    ctx.moveTo(ex - eyeW * 0.44, ey + eyeH * 0.46);
+    ctx.quadraticCurveTo(ex + eyeW * 0.12, ey + eyeH * 0.34, ex + eyeW * 0.52, ey + eyeH * 0.42);
     ctx.stroke();
 
     // Delicate curled anime eyelashes for girl
     if (!isBoy) {
-      ctx.lineWidth = Math.max(1.0, headH * 0.028);
+      ctx.strokeStyle = "#16111c";
+      ctx.lineWidth = Math.max(1.05, headH * 0.030);
       ctx.beginPath();
-      ctx.moveTo(ex - eyeW * 0.52, ey - eyeH * 0.16);
-      ctx.quadraticCurveTo(ex - eyeW * 0.68, ey - eyeH * 0.32, ex - eyeW * 0.76, ey - eyeH * 0.44);
-      ctx.moveTo(ex + eyeW * 0.54, ey - eyeH * 0.26);
-      ctx.quadraticCurveTo(ex + eyeW * 0.72, ey - eyeH * 0.36, ex + eyeW * 0.80, ey - eyeH * 0.50);
+      ctx.moveTo(ex - eyeW * 0.54, ey - eyeH * 0.12);
+      ctx.quadraticCurveTo(ex - eyeW * 0.70, ey - eyeH * 0.30, ex - eyeW * 0.78, ey - eyeH * 0.44);
+      ctx.moveTo(ex + eyeW * 0.56, ey - eyeH * 0.22);
+      ctx.quadraticCurveTo(ex + eyeW * 0.74, ey - eyeH * 0.34, ex + eyeW * 0.82, ey - eyeH * 0.50);
       ctx.stroke();
     }
 
